@@ -245,6 +245,30 @@ nav a.active:after {
   margin-left: var(--space-4);
   position: relative;
 }
+.language-picker {
+  position: relative;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  gap: var(--space-1);
+  min-height: var(--control-sm);
+  white-space: nowrap;
+}
+.language-picker:hover,
+.language-picker:focus-within {
+  color: var(--lime);
+}
+.language-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.language-picker option {
+  background: var(--card);
+  color: #ededee;
+}
+:lang(en) nav { gap: clamp(16px, 2vw, 30px); }
 .guitar-picker {
   position: relative;
   font-size: var(--text-sm);

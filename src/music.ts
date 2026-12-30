@@ -1,3 +1,4 @@
+import { i18n } from './i18n'
 import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import { audio, type GuitarKind } from './audio'
 
@@ -19,21 +20,26 @@ export const shiftDate = (offset: number) => {
   return day
 }
 export const scales = [
-  { name: '小调五声音阶', steps: [0, 3, 5, 7, 10] },
-  { name: '大调五声音阶', steps: [0, 2, 4, 7, 9] },
-  { name: '自然大调', steps: [0, 2, 4, 5, 7, 9, 11] },
-  { name: '自然小调', steps: [0, 2, 3, 5, 7, 8, 10] },
-  { name: '布鲁斯音阶', steps: [0, 3, 5, 6, 7, 10] },
-  { name: '多利亚调式', steps: [0, 2, 3, 5, 7, 9, 10] },
-  { name: '混合利底亚调式', steps: [0, 2, 4, 5, 7, 9, 10] },
-  { name: '和声小调', steps: [0, 2, 3, 5, 7, 8, 11] },
-  { name: '大三和弦', steps: [0, 4, 7] },
-  { name: '小三和弦', steps: [0, 3, 7] },
-  { name: '属七和弦', steps: [0, 4, 7, 10] },
-  { name: '大七和弦', steps: [0, 4, 7, 11] },
-  { name: '小七和弦', steps: [0, 3, 7, 10] },
-  { name: '全部音符', steps: degrees.map((_, i) => i) },
-]
+  { nameKey: 'minorPentatonic', steps: [0, 3, 5, 7, 10] },
+  { nameKey: 'majorPentatonic', steps: [0, 2, 4, 7, 9] },
+  { nameKey: 'major', steps: [0, 2, 4, 5, 7, 9, 11] },
+  { nameKey: 'minor', steps: [0, 2, 3, 5, 7, 8, 10] },
+  { nameKey: 'blues', steps: [0, 3, 5, 6, 7, 10] },
+  { nameKey: 'dorian', steps: [0, 2, 3, 5, 7, 9, 10] },
+  { nameKey: 'mixolydian', steps: [0, 2, 4, 5, 7, 9, 10] },
+  { nameKey: 'harmonicMinor', steps: [0, 2, 3, 5, 7, 8, 11] },
+  { nameKey: 'majorTriad', steps: [0, 4, 7] },
+  { nameKey: 'minorTriad', steps: [0, 3, 7] },
+  { nameKey: 'dominant7', steps: [0, 4, 7, 10] },
+  { nameKey: 'major7', steps: [0, 4, 7, 11] },
+  { nameKey: 'minor7', steps: [0, 3, 7, 10] },
+  { nameKey: 'allNotes', steps: degrees.map((_, i) => i) },
+].map(({ nameKey, steps }) => ({
+  steps,
+  get name() {
+    return i18n.t(nameKey)
+  },
+}))
 
 // Spell the note according to its scale degree, including keys such as F♯ major.
 export function spell(root: number, step: number, tonic = names[root]) {

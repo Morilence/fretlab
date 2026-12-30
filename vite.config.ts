@@ -8,7 +8,11 @@ export default defineConfig({
   base: './',
   // Ship the 2 KB file list with the worker, so a cache hit needs no manifest request.
   define: { __STEM_FILES__: existsSync(manifest) ? readFileSync(manifest, 'utf8') : 'null' },
-  optimizeDeps: { exclude: ['onnxruntime-web'] },
+  optimizeDeps: {
+    // Discover pitch worker dependencies up front so Vite won't reload mid-transcription.
+    include: ['@spotify/basic-pitch', '@tensorflow/tfjs-backend-wasm', '@tensorflow/tfjs'],
+    exclude: ['onnxruntime-web'],
+  },
   build: {
     license: { fileName: 'licenses.md' },
     cssCodeSplit: false,

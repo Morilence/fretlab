@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { positionLabel } from './fretText'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import './tabscore.css'
 
@@ -29,6 +31,7 @@ export default function TabScore({
   beats = 4,
   compact = false,
 }: ScoreProps) {
+  const { t } = useTranslation('instrument')
   const scroll = useRef<HTMLDivElement>(null)
   const [width, resize] = useState(0)
   const [left, setLeft] = useState(0)
@@ -70,9 +73,10 @@ export default function TabScore({
   const barWidth = Math.max(width / visible, minWidth)
   const first = Math.max(0, Math.min(left, bars - 1) - 1)
   const end = Math.min(bars, first + visible + 3)
-  const entry = focused >= first * slots && focused < Math.min(end * slots, steps.length)
-    ? focused - (joinedPairs?.[Math.floor(focused / 2)] ? focused % 2 : 0)
-    : first * slots
+  const entry =
+    focused >= first * slots && focused < Math.min(end * slots, steps.length)
+      ? focused - (joinedPairs?.[Math.floor(focused / 2)] ? focused % 2 : 0)
+      : first * slots
   const playing = active >= 0 && active < steps.length
 
   // Limit engraving to a few nearby measures even for a long imported track.
@@ -151,9 +155,7 @@ export default function TabScore({
                 })}
               </div>
             ))}
-            {failed && bar === 0 && (
-              <small style={{ top: 6 * gap }}>节奏符号未加载，可点品号试听或刷新重试。</small>
-            )}
+            {failed && bar === 0 && <small style={{ top: 6 * gap }}>{t('rhythmError')}</small>}
           </div>
         )}
         {group.map((notes, i) => {
@@ -161,7 +163,7 @@ export default function TabScore({
           if (pair && i % 2) return null
           const index = start + i
           const after = i + (pair ? 2 : 1)
-          const noteNames = notes.map(([s, f]) => s + ' 弦 ' + f + ' 品').join('、') || '休止'
+          const noteNames = notes.map(([s, f]) => positionLabel(s, f)).join(t('separator')) || t('rest')
           const from = i === 0 ? inset : (x[i - 1] + x[i]) / 2
           const to =
             after === count
@@ -184,13 +186,8 @@ export default function TabScore({
                 next?.focus()
               }}
               aria-label={
-                '第 ' +
-                (barOffset + bar + 1) +
-                ' 小节第 ' +
-                (i + 1) +
-                ' 格，' +
-                noteNames +
-                (pair ? (division === 1 ? '，两拍' : '，一拍') : '')
+                t('cell', { bar: barOffset + bar + 1, cell: i + 1, notes: noteNames }) +
+                (pair ? t(division === 1 ? 'twoBeats' : 'oneBeat') : '')
               }
               aria-current={index === active ? 'step' : undefined}
               onClick={() => onSelect(index)}

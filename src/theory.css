@@ -16,7 +16,9 @@ button.theory-link.theory-link {
   font: inherit;
   text-decoration: underline dotted #cdff5780;
   text-underline-offset: 4px;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  text-wrap: balance;
 }
 button.theory-link.theory-link:hover {
   color: #efffc7;

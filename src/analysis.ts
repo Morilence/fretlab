@@ -1,21 +1,38 @@
+import { i18n } from './i18n'
 import type { Detection, RecognitionMessage } from './recognize'
 import { beatEnvelope, detectTempo } from './tempo'
 
 export const tracks = {
-  vocals: '人声',
-  guitar: '吉他',
-  piano: '钢琴',
-  bass: '贝斯',
-  drums: '鼓',
-  other: '其他',
-  mix: '原音',
+  get vocals() {
+    return i18n.t('vocals', { ns: 'analysis' })
+  },
+  get guitar() {
+    return i18n.t('guitar', { ns: 'analysis' })
+  },
+  get piano() {
+    return i18n.t('piano', { ns: 'analysis' })
+  },
+  get bass() {
+    return i18n.t('bass', { ns: 'analysis' })
+  },
+  get drums() {
+    return i18n.t('drums', { ns: 'analysis' })
+  },
+  get other() {
+    return i18n.t('other', { ns: 'analysis' })
+  },
+  get mix() {
+    return i18n.t('mix', { ns: 'analysis' })
+  },
 } as const
 export type Track = keyof typeof tracks
 export type Stem = Exclude<Track, 'mix'>
 export type Stems = Record<Stem, Int16Array>
 export type Analysis = { notes: Detection[]; track: Track; tempo: ReturnType<typeof detectTempo> }
 export type ModelStage = 'download' | 'setup'
-type Progress = (phase: string, percent: number, stage?: ModelStage) => void
+export type ProgressValues = Record<string, number | string>
+type Progress = (phase: string, percent: number, stage?: ModelStage, values?: ProgressValues) => void
+export class AnalysisError extends Error {}
 
 // Channel order of the HTDemucs 6s export.
 const order: Stem[] = ['drums', 'bass', 'other', 'vocals', 'guitar', 'piano']
@@ -24,7 +41,7 @@ const frame = 343980
 const overlap = 85996
 type SplitMessage =
   | { cached: boolean }
-  | { progress: number; phase: string; stage?: ModelStage }
+  | { progress: number; phase: string; stage?: ModelStage; values?: ProgressValues }
   | { error: string }
   | { channels: Float32Array[]; backend: string }
 
@@ -46,7 +63,7 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
   if (idle) {
     window.clearTimeout(idle.timer)
     idle = undefined
-    progress('复用本机引擎 · 首段分轨', 0)
+    progress('reuse', 0)
   }
   let abort: () => void
   try {
@@ -69,7 +86,7 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
           [stereo.buffer]
         )
       }
-      worker.onerror = () => reject(new Error('无法启动分轨引擎。可重试或直接扒原音。'))
+      worker.onerror = () => reject(new AnalysisError('launchFailed'))
       worker.onmessage = ({ data }: MessageEvent<SplitMessage>) => {
         if ('cached' in data) {
           fallback = data.cached ? undefined : (bundle ?? fallback)
@@ -77,9 +94,9 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
         }
         if ('error' in data) {
           fallback = undefined
-          return reject(new Error(data.error))
+          return reject(new AnalysisError(data.error))
         }
-        if ('progress' in data) return progress(data.phase, data.progress, data.stage)
+        if ('progress' in data) return progress(data.phase, data.progress, data.stage, data.values)
         const start = (index * stride) / 2
         const length = Math.min(frame / 2, size - start)
         for (const [i, key] of order.entries()) {
@@ -92,7 +109,11 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
           }
         }
         index++
-        progress(data.backend + ' · 第 ' + index + ' / ' + count + ' 段', Math.round((100 * index) / count))
+        progress('splittingPart', Math.round((100 * index) / count), undefined, {
+          backend: data.backend,
+          index,
+          total: count,
+        })
         if (index < count) send()
         else resolve()
       }
@@ -148,8 +169,7 @@ export async function analyzeAudio(
   signal: AbortSignal,
   progress: Progress
 ): Promise<Analysis> {
-  if (!source.some((v) => Math.abs(v) > 0.0001))
-    throw new Error('这段没有明显的声音，请更换音轨或在波形上重新选段。')
+  if (!source.some((v) => Math.abs(v) > 0.0001)) throw new AnalysisError('silentTrack')
   const notes: Detection[] = []
   const levels: number[] = []
   const stride = 25 * rate
@@ -164,31 +184,32 @@ export async function analyzeAudio(
       const end = Math.min(start + stride, source.length)
       const from = Math.max(0, start - 1.5 * rate)
       const to = Math.min(source.length, end + 1.5 * rate)
-      const title = count > 1 ? `第 ${i + 1} / ${count} 段 · ` : ''
       levels.push(...beatEnvelope(pulse.subarray(start, end)))
       const samples = source.slice(from, to)
       const clip = await new Promise<Detection[]>((resolve, reject) => {
         const abort = () => reject(signal.reason)
         signal.addEventListener('abort', abort)
-        predictor.onerror = () => reject(new Error('识别引擎加载失败，请检查网络后重试。'))
+        predictor.onerror = () => reject(new AnalysisError('engineFailed'))
         predictor.onmessage = ({ data }: MessageEvent<RecognitionMessage>) => {
           if ('progress' in data) {
             progress(
-              title + (data.phase || '识别音高'),
-              Math.floor((100 * start + (end - start) * data.progress) / source.length)
+              data.phase || 'pitch',
+              Math.floor((100 * start + (end - start) * data.progress) / source.length),
+              undefined,
+              count > 1 ? { index: i + 1, total: count } : undefined
             )
             return
           }
           signal.removeEventListener('abort', abort)
-          if ('error' in data) reject(new Error(data.error))
+          if ('error' in data) reject(new AnalysisError(data.error))
           else resolve(data.notes)
         }
         predictor.postMessage({ samples, bass: track === 'bass' }, [samples.buffer])
       })
       joinNotes(notes, clip, from / rate, start / rate, end / rate)
     }
-    if (!notes.length) throw new Error('这段没有清晰的音高，请换一轨试听或调整选区。')
-    progress('对齐节拍与指法', 100)
+    if (!notes.length) throw new AnalysisError('noPitches')
+    progress('align', 100)
     return { notes, track, tempo: detectTempo(levels, notes, fallback) }
   } finally {
     predictor.terminate()

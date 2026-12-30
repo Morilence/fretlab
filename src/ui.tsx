@@ -1,9 +1,16 @@
+import { useTranslation } from 'react-i18next'
 import { type ReactNode, useEffect, useRef } from 'react'
 import { ChevronDown, Play, Square, X } from 'lucide-react'
 
 export function fretLabel(label: string) {
   return Array.from(label, (char, i) =>
-    char === '♭' || char === '♯' ? <i className="accidental" key={i}>{char}</i> : char
+    char === '♭' || char === '♯' ? (
+      <i className="accidental" key={i}>
+        {char}
+      </i>
+    ) : (
+      char
+    )
   )
 }
 
@@ -23,7 +30,7 @@ export function Select({
   label: string
 }) {
   return (
-    <label className="select">
+    <label className="select" data-label={label}>
       <span>{options[value]}</span>
       <ChevronDown size={15} />
       <select aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value))}>
@@ -38,6 +45,7 @@ export function Select({
 }
 
 export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const { t } = useTranslation()
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const node = ref.current!
@@ -58,7 +66,7 @@ export function Modal({ title, close, children }: { title: string; close: () => 
       <div className="modal-body">
         <div className="row spaced">
           <h2>{title}</h2>
-          <button className="icon" aria-label="关闭" onClick={close}>
+          <button className="icon" aria-label={t('close')} onClick={close}>
             <X size={21} />
           </button>
         </div>

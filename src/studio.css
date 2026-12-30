@@ -74,16 +74,8 @@
 .tone-choice .select:last-child {
   flex: 1;
 }
-.tone-choice .select:first-child:before {
-  content: '调性';
-}
-.tone-choice .select:last-child:before {
-  content: '音阶';
-}
-.tone-choice:has(select[aria-label='和弦']) .select:last-child:before {
-  content: '和弦';
-}
 .tone-choice .select:before {
+  content: attr(data-label);
   color: #c7c7c7;
   font-weight: 400;
 }

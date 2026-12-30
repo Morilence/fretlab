@@ -76,7 +76,7 @@ async function infer(predictor: BasicPitch, samples: Float32Array) {
       (fraction) =>
         send({
           progress: Math.round(fraction * 100),
-          phase: fraction === 1 ? '正在合并音符' : getBackend() === 'wasm' ? '本机加速识别' : '本机兼容识别',
+          phase: fraction === 1 ? 'merge' : getBackend() === 'wasm' ? 'accelerated' : 'compat',
         })
     )
     return { frames, onsets }
@@ -89,10 +89,10 @@ self.onmessage = async ({
   data: { samples: data, bass },
 }: MessageEvent<{ samples: Float32Array; bass: boolean }>) => {
   try {
-    send({ progress: 0, phase: '准备识别模型' })
+    send({ progress: 0, phase: 'model' })
     const predictor = await loading
     if (!predictor) {
-      send({ error: '识别模型未加载成功。请检查网络后重试，仍可手动记谱。' })
+      send({ error: 'noModel' })
       return
     }
     const samples = new Float32Array(data.length + pad * 2)
@@ -129,6 +129,6 @@ self.onmessage = async ({
       ),
     })
   } catch {
-    send({ error: '本机识别未能完成。检查模型是否已加载，或缩短选段后重试。' })
+    send({ error: 'recognitionFailed' })
   }
 }

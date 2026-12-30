@@ -23,7 +23,7 @@ export const keys = [majorKeys, minorKeys].flatMap((tonics, mode) =>
         voicing: shape(pitch, quality),
       }
     })
-    return { label: tonic + (mode ? ' 小调' : ' 大调'), pitches, chords }
+    return { tonic, minor: !!mode, pitches, chords }
   })
 )
 

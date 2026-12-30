@@ -1,5 +1,5 @@
 import * as ort from 'onnxruntime-web/webgpu'
-import { loadModel } from './splitModel'
+import { loadModel, ModelError } from './splitModel'
 import { restoreStems } from './restoreStems'
 
 ort.env.wasm.numThreads = 1
@@ -10,14 +10,14 @@ let model: Uint8Array | undefined
 let gpu = 'gpu' in navigator
 
 async function create() {
-  self.postMessage({ stage: 'setup', progress: -1, phase: gpu ? '启动 WebGPU' : '启动 CPU 引擎' })
+  self.postMessage({ stage: 'setup', progress: -1, phase: gpu ? 'initGPU' : 'initCPU' })
   session = await ort.InferenceSession.create(model!, {
     executionProviders: gpu ? ['webgpu'] : ['wasm'],
     graphOptimizationLevel: 'basic',
     enableCpuMemArena: false,
     enableMemPattern: false,
   })
-  self.postMessage({ progress: 0, phase: gpu ? 'WebGPU · 首段分轨' : 'CPU · 首段分轨' })
+  self.postMessage({ progress: 0, phase: gpu ? 'firstGPU' : 'firstCPU' })
 }
 
 self.onmessage = async ({ data }: MessageEvent<{ stereo: Float32Array; url: string; bundle?: File }>) => {
@@ -25,16 +25,17 @@ self.onmessage = async ({ data }: MessageEvent<{ stereo: Float32Array; url: stri
     if (!session) {
       const { runtime, model: weights } = await loadModel(
         data.url,
-        (phase, progress) =>
+        (phase, progress, values) =>
           self.postMessage({
             stage: progress === undefined ? 'setup' : 'download',
             phase,
+            values,
             progress: progress ?? -1,
           }),
         data.bundle
       ).catch((error) => {
-        if (error instanceof Error && error.message.includes('六轨模型')) throw error
-        throw new Error('六轨模型读取失败。请重新分轨或加载本地模型包。', { cause: error })
+        if (error instanceof ModelError) throw error
+        throw new ModelError('loadFailed', { cause: error })
       })
       ort.env.wasm.wasmBinary = runtime
       model = weights
@@ -46,7 +47,7 @@ self.onmessage = async ({ data }: MessageEvent<{ stereo: Float32Array; url: stri
       result = await session!.run({ mix })
     } catch (error) {
       if (!gpu || !model) throw error
-      console.warn('WebGPU 分轨不可用，改用 CPU', error)
+      console.warn('WebGPU unavailable, switching to CPU', error)
       await session?.release()
       gpu = false
       await create()
@@ -77,10 +78,7 @@ self.onmessage = async ({ data }: MessageEvent<{ stereo: Float32Array; url: stri
   } catch (e) {
     console.error(e)
     self.postMessage({
-      error:
-        e instanceof Error && e.message.includes('六轨模型')
-          ? e.message
-          : '本机分轨未完成。请重试，或直接识别原音。',
+      error: e instanceof ModelError ? e.message : 'incomplete',
     })
   }
 }

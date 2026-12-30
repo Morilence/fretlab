@@ -5,16 +5,17 @@ const runtimeSize = 28747738
 const modelSize = 89232047
 const block = 1024 * 1024
 const digest = 'de9e26d5c515185952be2f2ddf9d83dd1669b7b4060c86a485dafa4e9f2ee778'
-type Report = (phase: string, percent?: number) => void
+export class ModelError extends Error {}
+type Report = (phase: string, percent?: number, values?: { amount: string }) => void
 
 export async function loadModel(url: string, report: Report, bundle?: File) {
-  if (!crypto.subtle) throw new Error('六轨模型需要 HTTPS 或 localhost 才能校验。')
+  if (!crypto.subtle) throw new ModelError('secure')
   const cache = await self.caches?.open('fretlab-htdemucs-6s-v1').catch(() => undefined)
   const key = url + digest + '.fretmodel'
   if (!bundle && cache) {
     const cached = await cache.match(key).catch(() => undefined)
     if (cached) {
-      report('读取本机模型')
+      report('reading')
       const bytes = await cached.arrayBuffer().catch(() => undefined)
       if (bytes && (await sha256(bytes)) === digest) return unpack(bytes)
       await cache.delete(key).catch(() => false)
@@ -23,20 +24,20 @@ export async function loadModel(url: string, report: Report, bundle?: File) {
 
   let bytes: ArrayBuffer
   if (bundle) {
-    report('验证本地模型包')
-    const invalid = new Error('六轨模型包不匹配，请选用 HTDemucs-6s-v1.fretmodel。')
+    report('checking')
+    const invalid = new ModelError('badBundle')
     if (bundle.size !== runtimeSize + modelSize) throw invalid
     bytes = await bundle.arrayBuffer()
     if ((await sha256(bytes)) !== digest) throw invalid
   } else {
-    if (!__STEM_FILES__) throw new Error('站点缺少六轨模型，可加载本地模型包。')
+    if (!__STEM_FILES__) throw new ModelError('missing')
     bytes = await download(url, __STEM_FILES__, report, cache)
-    if ((await sha256(bytes)) !== digest) throw new Error('六轨模型校验失败。请重试或加载本地模型包。')
+    if ((await sha256(bytes)) !== digest) throw new ModelError('invalid')
   }
   // The bundle includes executable WASM. Only store and run the pinned build.
   let cached = false
   if (cache) {
-    report('保存模型到本机')
+    report('saving')
     try {
       await cache.put(key, new Response(bytes))
       cached = true
@@ -75,8 +76,11 @@ async function download(url: string, files: { model: Asset; runtime: Asset }, re
     const speed = received / Math.max(1, now - started)
     const rate = speed >= 1000 ? (speed / 1000).toFixed(1) + ' MB/s' : Math.round(speed) + ' KB/s'
     const amount = (loaded / 1e6).toFixed(1) + ' / ' + (total / 1e6).toFixed(1) + ' MB'
-    const detail = now - last > 5000 ? '等待网络响应' : received && now - started > 1000 ? rate : ''
-    report(amount + (detail ? ' · ' + detail : ''), Math.floor((100 * loaded) / total))
+    const detail = received && now - started > 1000 ? rate : ''
+    const waiting = now - last > 5000
+    report(waiting ? 'waiting' : 'downloadSize', Math.floor((100 * loaded) / total), {
+      amount: amount + (detail && !waiting ? ' · ' + detail : ''),
+    })
   }
 
   function advance(size: number, local = false) {
@@ -117,7 +121,7 @@ async function download(url: string, files: { model: Asset; runtime: Asset }, re
   } finally {
     clearInterval(timer)
   }
-  report('解压并校验模型')
+  report('unpack')
   const boundary = files.runtime.parts.length
   const decompress = (parts: ArrayBuffer[]) =>
     new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))
@@ -175,5 +179,5 @@ async function fetchPart(url: string, hash: string, size: number, advance: (size
       clearTimeout(timer)
     }
   }
-  throw new Error('六轨模型下载中断。重试可继续下载，也可加载本地模型包。')
+  throw new ModelError('disconnected')
 }
