@@ -26,6 +26,7 @@ export function SourcePlayer({ editor }: { editor: Editor }) {
     loop,
     setLoop,
     target,
+    comparison,
     setTarget,
     onRead,
     open,
@@ -39,6 +40,10 @@ export function SourcePlayer({ editor }: { editor: Editor }) {
   } = useSourceAudio(editor)
   const { file, buffer, samples, wave, start, end, time, playing, setPlaying, duration, error } = recording
   const displayName = exercise ? name + '.wav' : file?.name
+  const compareLabel = origin
+    ? t(comparison.name === 'vocals' ? 'compareVocal' : 'compareOriginal')
+    : t('playOriginal')
+  const pauseLabel = playing === 'vocals' ? t('pauseTrack', { track: tracks.vocals }) : t('pauseOriginal')
 
   const picker = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState(false)
@@ -199,7 +204,7 @@ export function SourcePlayer({ editor }: { editor: Editor }) {
                 createPortal(
                   <>
                     <button className="tr-action" onClick={() => toggle()}>
-                      {playing ? t('pauseOriginal') : origin ? t('compareOriginal') : t('playOriginal')}
+                      {playing ? pauseLabel : compareLabel}
                     </button>
                     {!origin && (start > 0 || end < duration) && (
                       <button className="tr-action" onClick={() => listen(true)}>

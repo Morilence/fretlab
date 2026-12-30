@@ -7,7 +7,9 @@ export type Detection = {
   durationSeconds: number
   pitchMidi: number
   amplitude: number
+  cents?: number[]
 }
+export type VocalTiming = { shift: number; length: number; cents?: number[]; gain?: number }
 export type RecognitionMessage =
   | { progress: number; phase?: string }
   | { notes: Detection[] }
@@ -25,15 +27,19 @@ export function suggestTab(
   const maxFret = easy ? 8 : 24
   const slots = Math.max(1, Math.ceil(length * rate - 0.05))
   const groups = Array.from({ length: slots }, () => new Map<number, Detection>())
-  for (const note of notes) {
-    const time = note.startTimeSeconds + offset
-    if (time >= length || note.pitchMidi > strings[0] + maxFret) continue
-    const group = groups[Math.min(slots - 1, Math.round(time * rate))]
-    if (!group) continue
-    if ((group.get(note.pitchMidi)?.amplitude ?? -1) < note.amplitude) group.set(note.pitchMidi, note)
+  const playable = notes.filter((note) => note.pitchMidi <= strings[0] + maxFret)
+  const timing = melody ? alignVocals(playable, groups, rate, offset) : undefined
+  if (!melody) {
+    for (const note of playable) {
+      const time = note.startTimeSeconds + offset
+      if (time >= length) continue
+      const group = groups[Math.min(slots - 1, Math.round(time * rate))]
+      if (!group) continue
+      if ((group.get(note.pitchMidi)?.amplitude ?? -1) < note.amplitude) group.set(note.pitchMidi, note)
+    }
   }
   const steps = Array.from({ length: Math.ceil(slots / 8) * 8 }, () => Array<number | null>(6).fill(null))
-  if (melody) placeMelody(groups, steps, maxFret, rate, offset)
+  if (melody) placeMelody(groups, steps, maxFret)
   else placeChords(groups, steps, maxFret)
 
   const review: number[] = []
@@ -69,7 +75,46 @@ export function suggestTab(
       steps[i].every((f, s) => f === null || groups[i].get(strings[s] + f)!.durationSeconds >= 45 / bpm)
     )
   })
-  return { steps, quarters, count, omitted: notes.length - count, review }
+  return { steps, quarters, count, omitted: notes.length - count, review, timing }
+}
+
+type Placement = { index: number; note: Detection; score: number; previous?: Placement }
+
+// Each sung attack can use either neighbouring slot. Fit the whole phrase
+// in order rather than dropping the quieter syllable when two round alike.
+function alignVocals(notes: Detection[], groups: Map<number, Detection>[], rate: number, offset: number) {
+  const ending: (Placement | undefined)[] = []
+  let best: Placement | undefined
+  let scanned = 0
+  const better = (a?: Placement, b?: Placement) => ((a?.score ?? 0) > (b?.score ?? 0) ? a : b)
+  for (const note of notes) {
+    const attack = (note.startTimeSeconds + offset) * rate
+    const left = Math.floor(attack)
+    if (left >= groups.length || left < -1) continue
+    while (scanned < left) best = better(best, ending[scanned++])
+    // Consider the later slot before updating the earlier one so that
+    // this note can't become its own predecessor.
+    for (let index = left + 1; index >= left; index--) {
+      const error = Math.abs(attack - index)
+      if (!groups[index] || error > 0.94) continue
+      const previous = index === left ? best : better(best, ending[left])
+      const weight = 0.3 + 1.25 * Math.min(1, note.durationSeconds * rate) + 0.65 * note.amplitude
+      const score = (previous?.score ?? 0) + weight - error ** 2
+      if (score > (ending[index]?.score ?? 0)) ending[index] = { index, note, previous, score }
+    }
+  }
+  const timing = Array<VocalTiming | null>(Math.ceil(groups.length / 8) * 8).fill(null)
+  for (let pick = ending.reduce(better, undefined); pick; pick = pick.previous) {
+    const { index, note } = pick
+    groups[index].set(note.pitchMidi, note)
+    timing[index] = {
+      shift: (note.startTimeSeconds + offset) * rate - index,
+      length: note.durationSeconds * rate,
+      cents: note.cents,
+      gain: Math.min(1.12, 0.55 + 0.7 * Math.sqrt(note.amplitude)),
+    }
+  }
+  return timing
 }
 
 type Fingering = {
@@ -81,26 +126,13 @@ type Fingering = {
   previous?: Fingering
 }
 
-function placeMelody(
-  groups: Map<number, Detection>[],
-  steps: (number | null)[][],
-  maxFret: number,
-  rate: number,
-  offset: number
-) {
-  // Keep a path to each playable candidate. A weak overtone that would
-  // force a leap out and back must compete with the surrounding phrase.
+function placeMelody(groups: Map<number, Detection>[], steps: (number | null)[][], maxFret: number) {
+  // Once attacks are assigned, choose strings without changing the pitches.
   let last: Fingering[] = []
   groups.forEach((group, index) => {
     if (!group.size) return
     const options: Fingering[] = []
-    for (const note of group.values()) {
-      const pitch = note.pitchMidi
-      const attack = (note.startTimeSeconds + offset) * rate
-      const fit =
-        1.4 * (1 - note.amplitude) +
-        0.4 * (1 - Math.min(1, note.durationSeconds * rate)) +
-        0.3 * Math.abs(attack - index)
+    for (const pitch of group.keys()) {
       for (let string = 0; string < strings.length; string++) {
         const fret = pitch - strings[string]
         if (fret < 0 || fret > maxFret) continue
@@ -123,7 +155,7 @@ function placeMelody(
             best = cost
           }
         }
-        const cost = (previous ? best : 0) + fit + 0.025 * fret + 0.05 * Math.max(0, fret - 12)
+        const cost = (previous ? best : 0) + 0.025 * fret + 0.05 * Math.max(0, fret - 12)
         options.push({ index, pitch, string, fret, cost, previous })
       }
     }

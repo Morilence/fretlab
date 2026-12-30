@@ -1,9 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronRight, Delete, Plus } from 'lucide-react'
-import { audio } from '../audio'
 import { Term } from '../Theory'
-import { emptyBar, strings, tuning } from './draft'
+import { emptyBar, strings } from './draft'
 import type { Editor } from './useEditor'
 
 export function AutoAdvance({ editor }: { editor: Editor }) {
@@ -26,19 +25,12 @@ export function AutoAdvance({ editor }: { editor: Editor }) {
 
 export function BarPager({ editor, children }: { editor: Editor; children?: ReactNode }) {
   const { t } = useTranslation('tab')
-  const { steps, setCursor, setAtEnd } = editor.score
+  const { steps } = editor.score
   const { bar, first, playing, select } = editor.playback
   const locked = !editor.playView && playing !== null
-  function move(position: number) {
-    if (editor.playView) select(position)
-    else {
-      setCursor(position)
-      setAtEnd(false)
-    }
-  }
   return (
     <div className="tr-pager">
-      <button aria-label={t('previous')} disabled={!bar || locked} onClick={() => move(first - 8)}>
+      <button aria-label={t('previous')} disabled={!bar || locked} onClick={() => select(first - 8)}>
         <ChevronLeft size={18} />
       </button>
       <span>
@@ -48,7 +40,7 @@ export function BarPager({ editor, children }: { editor: Editor; children?: Reac
       <button
         aria-label={t('next')}
         disabled={first + 8 >= steps.length || locked}
-        onClick={() => move(first + 8)}
+        onClick={() => select(first + 8)}
       >
         <ChevronRight size={18} />
       </button>
@@ -59,8 +51,8 @@ export function BarPager({ editor, children }: { editor: Editor; children?: Reac
 function Sheet({ editor }: { editor: Editor }) {
   const { t } = useTranslation('tab')
   const { edit, chooseFret } = editor
-  const { practicing, stride, steps, bpm, quarters, cursor, setCursor, row, setRow, setAtEnd } = editor.score
-  const { measure, current, first, playing, rate, select, stopTab, stopAll } = editor.playback
+  const { practicing, stride, steps, quarters, cursor, row, setRow } = editor.score
+  const { measure, current, first, playing, select, stopAll } = editor.playback
   function moveOnSheet(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -111,7 +103,6 @@ function Sheet({ editor }: { editor: Editor }) {
         </div>
         {measure.map((step, i) => {
           const held = i % 2 && quarters[(first + i - 1) / 2] ? measure[i - 1] : undefined
-          const duration = (quarters[Math.floor((first + i) / 2)] ? 60 : 30) / bpm / rate
           return (
             <div key={i} className={current === first + i ? 'tr-column tr-selected' : 'tr-column'}>
               <span>{i % 2 ? (held?.some((f) => f !== null) ? t('hold') : '&') : i / 2 + 1}</span>
@@ -128,14 +119,8 @@ function Sheet({ editor }: { editor: Editor }) {
                   className={fret === null ? '' : 'tr-filled'}
                   style={{ '--tr-size': (s + 3) / 3 + 'px' } as React.CSSProperties}
                   onClick={() => {
-                    stopTab()
-                    setAtEnd(false)
-                    setCursor(first + i)
+                    select(first + i, fret !== null, s + 1)
                     setRow(s)
-                    if (fret !== null) {
-                      audio.unlock()
-                      audio.note(tuning[s] + fret, undefined, duration, undefined, s + 1)
-                    }
                   }}
                 >
                   <span>

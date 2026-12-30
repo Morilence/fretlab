@@ -28,9 +28,10 @@ export function Speed({
 function PlaybackControls({ editor }: { editor: Editor }) {
   const { t } = useTranslation('tab')
   const { echoPlayback } = editor
-  const { hasNotes, reviewing, origin, steps, practicing, bpm, exercise, setDraft, draft } = editor.score
-  const { rate, changeRate, hasSound, bar, loopBar, setLoopBar, playing, playTab, following, stopAll } =
-    editor.playback
+  const { hasNotes, reviewing, origin, timing, steps, practicing, bpm, exercise, setDraft, draft } =
+    editor.score
+  const { rate, changeRate, hasSound, bar, loopBar, setLoopBar, playing, playTab, stopAll } = editor.playback
+  const { phrasing, setPhrasing } = editor.playback
   return (
     <div className="tr-group">
       {hasNotes && (
@@ -38,17 +39,17 @@ function PlaybackControls({ editor }: { editor: Editor }) {
           <button
             className="tr-action tr-primary"
             onClick={playTab}
-            disabled={!hasSound || following}
+            disabled={!hasSound}
             title={hasSound ? '' : t('emptyBar')}
           >
-            {playing === null || following ? (
+            {playing === null ? (
               <>
                 <Play size={15} fill="currentColor" />
                 {loopBar
                   ? t('loopNumber', { bar: bar + 1 })
                   : reviewing
                     ? t('playPreview')
-                    : origin
+                    : origin || timing
                       ? t('playHere')
                       : steps.length > 8
                         ? t('playAll')
@@ -69,6 +70,18 @@ function PlaybackControls({ editor }: { editor: Editor }) {
           >
             <Repeat size={15} /> {loopBar ? t('cancelLoop') : t('loopBar')}
           </button>
+          {timing && (
+            <button
+              className="tr-switch"
+              title={t('phrasingHint')}
+              aria-pressed={phrasing}
+              disabled={playing !== null}
+              onClick={() => setPhrasing(!phrasing)}
+            >
+              {t('phrasing')}
+              <i />
+            </button>
+          )}
         </>
       )}
       {!echoPlayback && (!reviewing || practicing) && (

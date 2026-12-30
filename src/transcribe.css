@@ -977,11 +977,6 @@
   color: var(--lime);
   margin-right: var(--space-2);
 }
-.tr-studio .tr-singing {
-  font-size: var(--text-sm);
-  min-height: var(--control-sm);
-  color: var(--purple);
-}
 .tr-review .tr-speed {
   padding-left: 3px;
 }

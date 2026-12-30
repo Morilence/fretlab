@@ -16,6 +16,12 @@ import {
 const separated = new WeakMap<File, Stems>()
 export type Audition = { name: Track; pcm?: Int16Array }
 
+// Compare the transcribed voice even if another stem was auditioned afterwards.
+export function comparisonAudio(file: File | null, track?: Track): Audition {
+  const vocals = file && track === 'vocals' ? separated.get(file)?.vocals : undefined
+  return vocals ? { name: 'vocals', pcm: vocals } : { name: 'mix' }
+}
+
 export type AnalysisProps = {
   visible: boolean
   samples: Float32Array | null | undefined

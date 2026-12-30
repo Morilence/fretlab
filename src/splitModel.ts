@@ -8,7 +8,7 @@ const digest = 'de9e26d5c515185952be2f2ddf9d83dd1669b7b4060c86a485dafa4e9f2ee778
 export class ModelError extends Error {}
 type Report = (phase: string, percent?: number, values?: { amount: string }) => void
 
-export async function loadModel(url: string, report: Report, bundle?: File) {
+export async function loadModel(url: string, report: Report, bundle?: File, cacheOnly = false) {
   if (!crypto.subtle) throw new ModelError('secure')
   const cache = await self.caches?.open('fretlab-htdemucs-6s-v1').catch(() => undefined)
   const key = url + digest + '.fretmodel'
@@ -30,7 +30,7 @@ export async function loadModel(url: string, report: Report, bundle?: File) {
     bytes = await bundle.arrayBuffer()
     if ((await sha256(bytes)) !== digest) throw invalid
   } else {
-    if (!__STEM_FILES__) throw new ModelError('missing')
+    if (cacheOnly || !__STEM_FILES__) throw new ModelError('missing')
     bytes = await download(url, __STEM_FILES__, report, cache)
     if ((await sha256(bytes)) !== digest) throw new ModelError('invalid')
   }
@@ -48,7 +48,7 @@ export async function loadModel(url: string, report: Report, bundle?: File) {
       // Browser storage can be full or disabled. This run can still use the verified bytes.
     }
   }
-  if (bundle) self.postMessage({ cached })
+  if (bundle && !cacheOnly) self.postMessage({ cached })
   return unpack(bytes)
 }
 

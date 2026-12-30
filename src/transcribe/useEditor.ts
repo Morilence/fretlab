@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { audio } from '../audio'
-import { autoBpm, emptyBar, memory, tuning, type Step, type Origin, type Reading } from './draft'
+import { autoBpm, editTiming, emptyBar, memory, tuning, type Step, type Origin, type Reading } from './draft'
 import { useTabPlayback } from './useTabPlayback'
 import { useDraft } from './useDraft'
 import type { Exercise } from './exercise'
@@ -130,12 +130,19 @@ export function useEditor({ exercise, importing = false, visible = true, course,
     end = false,
     tempo = bpm,
     lengths = quarters,
-    link: Origin | null = next.length === draft.steps.length ? (draft.origin ?? null) : null
+    link: Origin | null = next.length === draft.steps.length ? (draft.origin ?? null) : null,
+    timing = editTiming(draft, next, lengths)
   ) {
     stopTab()
     setConfirmClear(false)
     setHistory((previous) => [...previous.slice(-29), { ...draft, cursor, row, atEnd, harmony: preferences }])
-    setDraft({ steps: next, bpm: tempo, quarters: exercise ? [] : lengths, origin: link ?? undefined })
+    setDraft({
+      steps: next,
+      bpm: tempo,
+      quarters: exercise ? [] : lengths,
+      origin: link ?? undefined,
+      timing,
+    })
     setCursor(position)
     setAtEnd(end)
   }
@@ -149,7 +156,7 @@ export function useEditor({ exercise, importing = false, visible = true, course,
       track: origin.track,
       easy: origin.easy,
     }
-    edit(steps, position, false, bpm, quarters, alignment)
+    edit(steps, position, false, bpm, quarters, alignment, score.timing)
     setRow(
       Math.max(
         0,
@@ -184,7 +191,13 @@ export function useEditor({ exercise, importing = false, visible = true, course,
     if (!last) return
     stopTab()
     setHistory(history.slice(0, -1))
-    setDraft({ steps: last.steps, bpm: last.bpm, quarters: last.quarters, origin: last.origin })
+    setDraft({
+      steps: last.steps,
+      bpm: last.bpm,
+      quarters: last.quarters,
+      origin: last.origin,
+      timing: last.timing,
+    })
     harmony.restore(last.harmony)
     setCursor(last.cursor)
     setRow(last.row)

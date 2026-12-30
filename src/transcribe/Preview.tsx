@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { AudioLines, ChevronRight, SkipBack, Square } from 'lucide-react'
+import { ChevronRight, SkipBack } from 'lucide-react'
 import { tracks } from '../analysis'
 import { autoBpm, timestamp, type Preview } from './draft'
 import type { Editor } from './useEditor'
@@ -66,9 +66,10 @@ function Timing({ reading, align }: { reading: Preview; align: Editor['align'] }
 export function Review({ editor }: { editor: Editor }) {
   const { t } = useTranslation('tab')
   const { calibrating, setCalibrating, align } = editor
-  const { origin, reading, setReading, proposal, exercise, steps, bpm } = editor.score
-  const { current, stopAll, hearSinging, following, select, hearLeap } = editor.playback
+  const { origin, reading, setReading, proposal, exercise, steps, bpm, timing } = editor.score
+  const { current, stopAll, phrasing, select, hearLeap } = editor.playback
   if (!origin && !reading) return null
+  const slot = current + (phrasing ? (timing?.[current]?.shift ?? 0) : 0)
   return (
     <div className="tr-review">
       {proposal && reading && (
@@ -90,12 +91,6 @@ export function Review({ editor }: { editor: Editor }) {
                   </button>
                 ))}
               </div>
-            )}
-            {reading.track === 'vocals' && !exercise && (
-              <button className="tr-action tr-singing" onClick={hearSinging} title={t('phrasingHint')}>
-                {following ? <Square size={14} /> : <AudioLines size={15} />}
-                {following ? t('stopPreview') : t('phrasing')}
-              </button>
             )}
             {exercise && t('unsaved')}
           </div>
@@ -119,7 +114,9 @@ export function Review({ editor }: { editor: Editor }) {
           <button onClick={() => select(0)} title={t('rewind')} aria-label={t('rewind')}>
             <SkipBack size={14} />
           </button>
-          <time>{timestamp(Math.min(origin.end, origin.start + origin.offset + (current * 30) / bpm))}</time>
+          <time>
+            {timestamp(Math.min(origin.end, origin.start + Math.max(0, origin.offset + (slot * 30) / bpm)))}
+          </time>
           <div>
             <input
               aria-label={reading ? t('previewPosition') : t('draftPosition')}
@@ -160,9 +157,8 @@ export function ReviewNotice({ editor }: { editor: Editor }) {
                 : reading?.track === 'vocals'
                   ? t('vocalHint')
                   : ''}
-            {reading?.track === 'vocals'
-              ? proposal.review.length > 0 && t('orangeHint')
-              : proposal.omitted > 0 && t('omitted', { count: proposal.omitted })}
+            {proposal.omitted > 0 && ' ' + t('omitted', { count: proposal.omitted })}
+            {reading?.track === 'vocals' && proposal.review.length > 0 && t('orangeHint')}
             {mismatch >= 0 && (
               <span className="tr-warning">
                 {' '}

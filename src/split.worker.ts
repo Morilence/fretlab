@@ -1,6 +1,9 @@
 import * as ort from 'onnxruntime-web/webgpu'
 import { loadModel, ModelError } from './splitModel'
 import { restoreStems } from './restoreStems'
+import { vocalMelody } from './vocalMelody'
+import { vocalNotes } from './vocal'
+import pitchModel from './swift-f0-0.3.0.onnx?url'
 
 ort.env.wasm.numThreads = 1
 ort.env.webgpu.powerPreference = 'high-performance'
@@ -8,6 +11,45 @@ ort.env.logLevel = 'error'
 let session: ort.InferenceSession | undefined
 let model: Uint8Array | undefined
 let gpu = 'gpu' in navigator
+let pitchSession: ort.InferenceSession | undefined
+
+type Request = { url: string; bundle?: File } & ({ stereo: Float32Array } | { samples: Float32Array })
+
+async function sing(samples: Float32Array, url: string, bundle?: File) {
+  self.postMessage({ progress: 0, phase: 'vocalPitch' })
+  try {
+    if (!pitchSession) {
+      if (!model) {
+        // The 45 s idle timeout may have expired. Reuse verified local bytes
+        // only. Never redownload the separator just to read a vocal stem.
+        const loaded = await loadModel(url, () => {}, bundle, true)
+        ort.env.wasm.wasmBinary = loaded.runtime
+        model = loaded.model
+      }
+      pitchSession = await ort.InferenceSession.create(pitchModel, { executionProviders: ['wasm'] })
+    }
+    const scalar = (n: number) => new ort.Tensor('float32', Float32Array.of(n), [])
+    const fmin = scalar(64)
+    const fmax = scalar(1060)
+    const notes = await vocalMelody(
+      samples,
+      async (input) => {
+        const audio = new ort.Tensor('float32', input, [1, input.length])
+        const result = await pitchSession!.run({ audio, fmin, fmax })
+        return {
+          pitch: result.pitch.data as Float32Array,
+          confidence: result.confidence.data as Float32Array,
+        }
+      },
+      (progress) => self.postMessage({ progress, phase: progress >= 95 ? 'vibrato' : 'vocalPitch' })
+    )
+    self.postMessage({ notes })
+  } catch (error) {
+    console.warn('SwiftF0 unavailable, using local autocorrelation', error)
+    self.postMessage({ progress: 0, phase: 'compat' })
+    self.postMessage({ notes: vocalNotes(samples) })
+  }
+}
 
 async function create() {
   self.postMessage({ stage: 'setup', progress: -1, phase: gpu ? 'initGPU' : 'initCPU' })
@@ -20,9 +62,10 @@ async function create() {
   self.postMessage({ progress: 0, phase: gpu ? 'firstGPU' : 'firstCPU' })
 }
 
-self.onmessage = async ({ data }: MessageEvent<{ stereo: Float32Array; url: string; bundle?: File }>) => {
+self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
-    if (!session) {
+    if ('samples' in data) return await sing(data.samples, data.url, data.bundle)
+    if (!model) {
       const { runtime, model: weights } = await loadModel(
         data.url,
         (phase, progress, values) =>

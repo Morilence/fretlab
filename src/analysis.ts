@@ -50,6 +50,19 @@ let idle: { worker: Worker; timer: number } | undefined
 // Only keep the selected file when the browser couldn't persist the model.
 let fallback: File | undefined
 
+function acquireEngine() {
+  const worker = idle?.worker ?? new Worker(new URL('./split.worker.ts', import.meta.url), { type: 'module' })
+  window.clearTimeout(idle?.timer)
+  idle = undefined
+  return worker
+}
+
+function parkEngine(worker: Worker) {
+  worker.onmessage = null
+  worker.onerror = null
+  idle = { worker, timer: window.setTimeout(releaseEngine, 45000) }
+}
+
 // Input is stereo 44.1 kHz. Keep just one model window in flight. For long
 // songs, store the six audition tracks as 16-bit mono at the recognizer rate.
 export async function separate(buffer: AudioBuffer, signal: AbortSignal, progress: Progress, bundle?: File) {
@@ -59,12 +72,8 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
   const stride = frame - overlap
   const count = Math.max(1, Math.ceil((buffer.length - overlap) / stride))
   if (bundle) releaseEngine()
-  const worker = idle?.worker ?? new Worker(new URL('./split.worker.ts', import.meta.url), { type: 'module' })
-  if (idle) {
-    window.clearTimeout(idle.timer)
-    idle = undefined
-    progress('reuse', 0)
-  }
+  if (idle) progress('reuse', 0)
+  const worker = acquireEngine()
   let abort: () => void
   try {
     await new Promise<void>((resolve, reject) => {
@@ -124,10 +133,8 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
     throw error
   } finally {
     signal.removeEventListener('abort', abort!)
-    worker.onmessage = null
-    worker.onerror = null
   }
-  idle = { worker, timer: window.setTimeout(releaseEngine, 45000) }
+  parkEngine(worker)
   return output
 }
 
@@ -165,27 +172,31 @@ export async function analyzeAudio(
   source: Float32Array,
   pulse: Float32Array,
   track: Track,
-  fallback: number,
+  fallbackBpm: number,
   signal: AbortSignal,
   progress: Progress
 ): Promise<Analysis> {
   if (!source.some((v) => Math.abs(v) > 0.0001)) throw new AnalysisError('silentTrack')
-  const notes: Detection[] = []
-  const levels: number[] = []
-  const stride = 25 * rate
-  const count = Math.ceil(source.length / stride)
-  const predictor =
-    track === 'vocals'
-      ? new Worker(new URL('./vocal.worker.ts', import.meta.url), { type: 'module' })
-      : new Worker(new URL('./recognition.worker.ts', import.meta.url), { type: 'module' })
+  const vocal = track === 'vocals'
+  let notes: Detection[] = []
+  const levels = vocal ? beatEnvelope(pulse) : []
+  // Vocal inference windows share one pitch contour. The stem is a private
+  // copy, so its buffer can go straight to the warm separation worker.
+  const length = source.length
+  const stride = vocal ? length : 25 * rate
+  const count = Math.ceil(length / stride)
+  const predictor = vocal
+    ? acquireEngine()
+    : new Worker(new URL('./recognition.worker.ts', import.meta.url), { type: 'module' })
+  let completed = false
   try {
     for (let i = 0; i < count; i++) {
       const start = i * stride
-      const end = Math.min(start + stride, source.length)
+      const end = Math.min(start + stride, length)
       const from = Math.max(0, start - 1.5 * rate)
-      const to = Math.min(source.length, end + 1.5 * rate)
-      levels.push(...beatEnvelope(pulse.subarray(start, end)))
-      const samples = source.slice(from, to)
+      const to = Math.min(length, end + 1.5 * rate)
+      if (!vocal) levels.push(...beatEnvelope(pulse.subarray(start, end)))
+      const samples = vocal ? source : source.slice(from, to)
       const clip = await new Promise<Detection[]>((resolve, reject) => {
         const abort = () => reject(signal.reason)
         signal.addEventListener('abort', abort)
@@ -194,7 +205,7 @@ export async function analyzeAudio(
           if ('progress' in data) {
             progress(
               data.phase || 'pitch',
-              Math.floor((100 * start + (end - start) * data.progress) / source.length),
+              Math.floor((100 * start + (end - start) * data.progress) / length),
               undefined,
               count > 1 ? { index: i + 1, total: count } : undefined
             )
@@ -204,15 +215,21 @@ export async function analyzeAudio(
           if ('error' in data) reject(new AnalysisError(data.error))
           else resolve(data.notes)
         }
-        predictor.postMessage({ samples, bass: track === 'bass' }, [samples.buffer])
+        const request = vocal
+          ? { samples, url: new URL('models/htdemucs-6s-v1/', document.baseURI).href, bundle: fallback }
+          : { samples, bass: track === 'bass' }
+        predictor.postMessage(request, [samples.buffer])
       })
-      joinNotes(notes, clip, from / rate, start / rate, end / rate)
+      if (vocal) notes = clip
+      else joinNotes(notes, clip, from / rate, start / rate, end / rate)
     }
     if (!notes.length) throw new AnalysisError('noPitches')
     progress('align', 100)
-    return { notes, track, tempo: detectTempo(levels, notes, fallback) }
+    completed = true
+    return { notes, track, tempo: detectTempo(levels, notes, fallbackBpm) }
   } finally {
-    predictor.terminate()
+    if (vocal && completed) parkEngine(predictor)
+    else predictor.terminate()
   }
 }
 

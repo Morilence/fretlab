@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import type {Audition} from '../useAudioAnalysis'
+import { comparisonAudio, type Audition } from '../useAudioAnalysis'
 import { waveData, wavePath } from '../audioWave'
 import type { Track } from '../analysis'
 import { memory, type Reading } from './draft'
 import { makeExercise } from './exercise'
 import type { Editor } from './useEditor'
+import { cursorAt } from './playTiming'
 
 async function waveform(file: File) {
   // Keep playback independent of waveform decoding for long files and unsupported codecs.
@@ -132,6 +133,7 @@ export function useSourceAudio(editor: Editor) {
     practicing,
     origin,
     bpm,
+    timing,
     steps,
     setDetected,
     setDraft,
@@ -145,6 +147,7 @@ export function useSourceAudio(editor: Editor) {
   const { start, end, duration, time, playing, setTime, setPlaying, setError, setStart, setEnd, reset } =
     recording
   const grid = expanded ? undefined : origin
+  const comparison = comparisonAudio(recording.file, grid?.track)
   const onPosition = reviewing ? setReviewPos : setCursor
   function onRead(result: Reading | null) {
     setDetected(result)
@@ -181,11 +184,12 @@ export function useSourceAudio(editor: Editor) {
   }, [playing, start, end, loop, player, grid, solo, setTime])
 
   useEffect(() => {
-    if (grid && playing && !player.current?.paused) {
-      const slot = Math.floor(((time - (grid.start + grid.offset)) * bpm) / 30)
+    const track = playing === 'mix' ? player.current : solo.current
+    if (grid && playing && track && !track.paused) {
+      const slot = cursorAt(((time - (grid.start + grid.offset)) * bpm) / 30, timing)
       onPosition(Math.min(steps.length - 1, Math.max(0, slot)))
     }
-  }, [time, grid, bpm, steps.length, playing, onPosition, player])
+  }, [time, grid, bpm, steps.length, timing, playing, onPosition, player, solo])
 
   function open(next: File | null | undefined) {
     if (next === undefined || busy) return
@@ -217,7 +221,7 @@ export function useSourceAudio(editor: Editor) {
     setTime(value)
   }
 
-  function listen(fromStart = false, { name, pcm }: Audition = expanded ? target : { name: 'mix' }) {
+  function listen(fromStart = false, { name, pcm }: Audition = expanded ? target : comparison) {
     const track = name === 'mix' ? player.current : solo.current
     if (!track) return
     stopTab()
@@ -230,10 +234,12 @@ export function useSourceAudio(editor: Editor) {
       const data = waveData(pcm.byteLength, 22050)
       new Int16Array(data.buffer, 44).set(pcm)
       track.src = URL.createObjectURL(new Blob([data.buffer], { type: 'audio/wav' }))
+      track.preservesPitch = true
     }
     if (grid) {
       const first = grid.start + grid.offset
-      point = first + (fromStart ? 0 : (current * 30) / bpm)
+      const shift = name === 'vocals' ? (timing?.[current]?.shift ?? 0) : 0
+      point = Math.max(grid.start, first + (fromStart ? 0 : ((current + shift) * 30) / bpm))
       if (point >= grid.end) point = Math.max(first, grid.end - 30 / bpm)
     } else if (fromStart || point >= end || (loop && point < start)) point = start
     onePass.current = !grid && point >= start && point < end
@@ -295,6 +301,7 @@ export function useSourceAudio(editor: Editor) {
     loop,
     setLoop,
     target,
+    comparison,
     setTarget,
     onRead,
     open,

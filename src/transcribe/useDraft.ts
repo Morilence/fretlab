@@ -47,6 +47,7 @@ export function useDraft(exercise?: Exercise) {
       : -1
   const steps = proposal?.steps ?? draft.steps
   const bpm = reading?.bpm ?? draft.bpm
+  const timing = proposal ? proposal.timing : draft.timing
   const reviewing = !!reading
   const origin = exercise ? undefined : (reading ?? draft.origin)
   const [saved, setSaved] = useState(true)
@@ -94,6 +95,7 @@ export function useDraft(exercise?: Exercise) {
         JSON.stringify({
           steps: draft.steps,
           quarters: draft.quarters,
+          timing: draft.timing,
           bpm: draft.bpm,
           cursor,
           row,
@@ -120,6 +122,7 @@ export function useDraft(exercise?: Exercise) {
     reviewPos,
     setReviewPos,
     proposal,
+    timing,
     mismatch,
     steps,
     bpm,

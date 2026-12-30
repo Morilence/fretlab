@@ -59,7 +59,11 @@ export function ChangesModal({ editor }: { editor: Editor }) {
                     draft.steps.length,
                     false,
                     draft.bpm,
-                    prior.concat(extra.quarters)
+                    prior.concat(extra.quarters),
+                    null,
+                    extra.timing
+                      ? (draft.timing ?? Array(draft.steps.length).fill(null)).concat(extra.timing)
+                      : undefined
                   )
                   setPerforming(false)
                   review(null)

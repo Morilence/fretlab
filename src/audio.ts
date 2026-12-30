@@ -220,9 +220,10 @@ class Instruments {
     duration = 2,
     velocity = 0.86,
     stringNumber?: number,
-    kind: StringSound = this.guitar
+    kind: StringSound = this.guitar,
+    cents?: number[]
   ) {
-    this.play(kind, midi, at, duration, velocity, stringNumber)
+    this.play(kind, midi, at, duration, velocity, stringNumber, false, cents)
   }
 
   bass(midi: number, at?: number, duration = 2, velocity = 0.86) {
@@ -255,7 +256,8 @@ class Instruments {
     duration: number,
     velocity: number,
     stringNumber?: number,
-    letRing = false
+    letRing = false,
+    cents?: number[]
   ) {
     this.unlock()
     const ctx = this.context!
@@ -279,6 +281,9 @@ class Instruments {
     }
     source.connect(envelope).connect(kind === 'electric' ? this.amp!.input : this.input)
     const start = Math.max(ctx.currentTime, at ?? 0)
+    // Bend the individual voice, never the cached waveform or accompanying chord.
+    if (cents?.length === 1) source.detune.value = cents[0]
+    else if (cents?.length) source.detune.setValueCurveAtTime(cents, start, duration)
     envelope.gain.value = 0
     envelope.gain.setValueAtTime(velocity, start)
     const fade = letRing ? duration * 0.2 : 0

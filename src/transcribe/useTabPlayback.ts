@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { audio } from '../audio'
 import { tuning } from './draft'
+import { cursorAt, playPlan } from './playTiming'
 import type { Score } from './useDraft'
+
 export function useTabPlayback(score: Score) {
   const {
     steps,
     bpm,
-    reading,
+    timing,
     reviewPos,
     setReviewPos,
     reviewing,
@@ -25,7 +27,8 @@ export function useTabPlayback(score: Score) {
   const playbackRate = useRef(1)
   const [loopBar, setLoopBar] = useState(false)
   const [playing, setPlaying] = useState<number | null>(null)
-  const [following, setFollowing] = useState(false)
+  const [phrasing, setPhrasing] = useState(true)
+  const feel = phrasing ? timing : undefined
   const animation = useRef(0)
   const current = playing ?? (reviewing ? Math.min(reviewPos, steps.length - 1) : cursor)
   const bar = Math.floor(current / 8)
@@ -41,7 +44,6 @@ export function useTabPlayback(score: Score) {
   )
 
   function stopTab() {
-    setFollowing(false)
     cancelAnimationFrame(animation.current)
     audio.stop()
     setPlaying(null)
@@ -58,122 +60,96 @@ export function useTabPlayback(score: Score) {
     setRate(value)
   }
 
-  // Hear the measured pitches on the guitar before they are rounded to TAB slots.
-  function hearSinging() {
-    stopAll()
-    if (!reading || following) return
-    audio.unlock()
-    const { notes, offset, start, end } = reading
-    const slot = 30 / bpm
-    const limit = end - start
-    let time = current === 0 ? 0 : offset + current * slot
-    let next = 0
-    while (next < notes.length && notes[next].startTimeSeconds + notes[next].durationSeconds <= time) next++
-    if (next === notes.length) {
-      time = 0
-      next = 0
+  function pluck(slot: number, at: number, duration: number, gain: number, string?: number) {
+    const note = feel?.[slot]
+    for (const [s, f] of tab[slot]) {
+      if (string && string !== s) continue
+      audio.note(tuning[s - 1] + f, at, duration, gain * (note?.gain ?? 1), s, undefined, note?.cents)
     }
-    let last = audio.now()
-    setFollowing(true)
+  }
+
+  function playTab() {
+    stopAll()
+    if (playing !== null) return
+    audio.unlock()
+    const seekable = origin || timing
+    const from = loopBar ? first : seekable ? current : 0
+    const { start, end, attacks } = playPlan(tab, quarters, feel, from, loopBar, harmony.enabled)
+    let previous = audio.now() + 0.03
+    let elapsed = start
+    let cycle = 0
+    let next = 0
+    const updateCursor = reviewing ? setReviewPos : setCursor
     function tick() {
       const now = audio.now()
-      const speed = playbackRate.current
-      time += (now - last) * speed
-      last = now
-      if (time >= limit) {
-        setFollowing(false)
+      const seconds = 30 / bpm / playbackRate.current
+      elapsed += (now - previous) / seconds
+      previous = now
+      if (!loopBar && elapsed >= end) {
         setPlaying(null)
-        setReviewPos(0)
+        if (seekable) updateCursor(0)
         return
       }
-      const index = Math.min(steps.length - 1, Math.max(0, Math.round((time - offset) / slot)))
-      setPlaying(index)
-      setReviewPos(index)
-      while (next < notes.length && notes[next].startTimeSeconds < time + 0.12 * speed) {
-        const note = notes[next++]
-        const at = Math.max(time, note.startTimeSeconds)
-        const duration = note.startTimeSeconds + note.durationSeconds - at
-        if (duration > 0) audio.note(note.pitchMidi, now + (at - time) / speed, duration / speed, 0.62)
+      const time = Math.max(start, elapsed)
+      const pass = loopBar ? Math.floor((time - start) / 8) * 8 : 0
+      const position = Math.min(
+        steps.length - 1,
+        cursorAt(time - pass, feel, from, loopBar ? from + 8 : steps.length)
+      )
+      setPlaying(position)
+      if (seekable) updateCursor(position)
+      // Resume in the current pass after a background tab stops drawing frames.
+      if (pass > cycle) {
+        next = 0
+        cycle = pass
+      }
+      while (next < attacks.length) {
+        const { slot, at, length, backing } = attacks[next]
+        const delay = (cycle + at - elapsed) * seconds
+        if (delay > 0.12) break
+        if (delay > -seconds) {
+          const when = now + delay
+          if (backing) {
+            const voicing = harmony.voicings[Math.floor(slot / 8)] ?? []
+            voicing.forEach(([s, f], i) =>
+              audio.note(
+                tuning[s - 1] + f,
+                when + i * 0.022,
+                length * seconds,
+                0.42 / Math.sqrt(voicing.length),
+                s,
+                'acoustic'
+              )
+            )
+          } else pluck(slot, when, length * seconds, 0.84 / Math.sqrt(tab[slot].length))
+        }
+        next++
+        if (loopBar && next === attacks.length) {
+          next = 0
+          cycle += 8
+        }
       }
       animation.current = requestAnimationFrame(tick)
     }
     tick()
   }
 
-  function playTab() {
-    if (playing !== null) {
-      stopTab()
-      return
-    }
-    solo.current?.pause()
-    player.current?.pause()
-    audio.unlock()
-    audio.stop()
-    let previous = audio.now() + 0.03
-    const initialSlot = origin && !loopBar ? current : 0
-    const length = 30 / bpm
-    let elapsed = initialSlot * length
-    const sequence = loopBar ? measure : steps
-    let next = initialSlot
-    function tick() {
-      // Count score time separately so changing listening speed never moves the cursor.
-      const now = audio.now()
-      const speed = playbackRate.current
-      elapsed += (now - previous) * speed
-      previous = now
-      const index = Math.max(initialSlot, Math.floor(elapsed / length))
-      if (!loopBar && index >= sequence.length) {
-        setPlaying(null)
-        if (origin) (reviewing ? setReviewPos : setCursor)(0)
-        return
-      }
-      const position = loopBar ? first + (index % 8) : index
-      setPlaying(position)
-      if (origin) (reviewing ? setReviewPos : setCursor)(position)
-      // Queue the next pluck on the audio clock so frame timing doesn't set the tempo.
-      next = Math.max(next, index)
-      while (next * length <= elapsed + 0.12 * speed && (loopBar || next < sequence.length)) {
-        const at = now + (next * length - elapsed) / speed
-        if (harmony.enabled && (next === initialSlot || next % 8 === 0)) {
-          const voicing = harmony.voicings[loopBar ? bar : Math.floor(next / 8)] ?? []
-          voicing.forEach(([s, f], i) =>
-            audio.note(
-              tuning[s - 1] + f,
-              at + i * 0.022,
-              (length * Math.min(6.5, 8 - (next % 8))) / speed,
-              0.42 / Math.sqrt(voicing.length),
-              s,
-              'acoustic'
-            )
-          )
-        }
-        const slot = loopBar ? first + (next % 8) : next
-        const chord = steps[slot]
-        const duration = (length * (quarters[Math.floor(slot / 2)] ? 2 : 1)) / speed
-        const gain = 0.84 / Math.sqrt(Math.max(1, chord.filter((f) => f !== null).length))
-        chord.forEach((fret, s) => {
-          if (fret !== null) audio.note(tuning[s] + fret, at, duration, gain, s + 1)
-        })
-        next++
-      }
-      animation.current = requestAnimationFrame(tick)
-    }
-    tick()
+  function hear(slot: number, at: number, string?: number) {
+    const length = feel?.[slot]?.length ?? (quarters[Math.floor(slot / 2)] ? 2 : 1)
+    pluck(slot, at, (length * 30) / bpm / rate, string ? 0.86 : 0.6, string)
   }
-  function select(position: number, hear = false) {
-    stopTab()
-    if (origin) player.current?.pause()
+
+  function select(position: number, listen = false, string?: number) {
+    if (origin || (listen && !string)) stopAll()
+    else stopTab()
     if (reviewing) setReviewPos(position)
     else {
       setCursor(position)
       setAtEnd(false)
     }
-    if (hear) {
-      solo.current?.pause()
-      player.current?.pause()
+    if (listen) {
       audio.unlock()
-      const duration = (quarters[Math.floor(position / 2)] ? 60 : 30) / bpm / rate
-      tab[position].forEach(([s, f]) => audio.note(tuning[s - 1] + f, undefined, duration, 0.6, s))
+      hear(position, audio.now(), string)
     }
   }
 
@@ -184,11 +160,9 @@ export function useTabPlayback(score: Score) {
     select(target)
     audio.unlock()
     const start = audio.now()
-    const slot = 30 / bpm / rate
-    for (const i of [before, target]) {
-      const duration = slot * (quarters[Math.floor(i / 2)] ? 2 : 1)
-      tab[i].forEach(([s, f]) => audio.note(tuning[s - 1] + f, start + (i - before) * slot, duration, 0.6, s))
-    }
+    const distance = target + (feel?.[target]?.shift ?? 0) - before - (feel?.[before]?.shift ?? 0)
+    hear(before, start)
+    hear(target, start + (distance * 30) / bpm / rate)
   }
   return {
     player,
@@ -198,7 +172,8 @@ export function useTabPlayback(score: Score) {
     loopBar,
     setLoopBar,
     playing,
-    following,
+    phrasing,
+    setPhrasing,
     current,
     bar,
     first,
@@ -206,7 +181,6 @@ export function useTabPlayback(score: Score) {
     hasSound,
     stopTab,
     stopAll,
-    hearSinging,
     playTab,
     select,
     hearLeap,
