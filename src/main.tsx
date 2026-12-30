@@ -4,18 +4,11 @@ import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
   BookOpen,
   Check,
   ChevronDown,
-  ChevronRight,
-  Clock3,
-  Flame,
   Guitar,
   Menu,
-  Upload,
-  PencilLine,
-  Play,
   SlidersHorizontal,
   Volume1,
   Volume2,
@@ -26,12 +19,11 @@ import {
 import './tokens.css'
 import './style.css'
 import { audio, type GuitarKind } from './audio'
-import { dayKey, GuitarContext, pad, read, save, shiftDate, strings, touchPractice, useSaved } from './music'
-import { Modal, PlayIcon, Sticker } from './ui'
+import { dayKey, GuitarContext, read, save, shiftDate, strings, touchPractice, useSaved } from './music'
+import { Modal, PlayIcon } from './ui'
 import Lab from './Board'
 import Studio from './Studio'
-import cat from './rockcat.webp'
-import { chapters } from './lessons'
+import Playroom from './Playroom'
 import Courses, { Lesson, lessons, nextLesson } from './Courses'
 import Ear from './Ear'
 import Jam from './Jam'
@@ -44,14 +36,14 @@ const pages = [
   ['courses', '课程'],
   ['ear', '听音'],
   ['jam', '即兴'],
+  ['tab', '扒谱'],
   ['tools', '工具'],
-  ['tab', '自动扒谱'],
 ]
-const shortcuts = [
-  ['听音训练', '音程、和弦与旋律', 'ear'],
-  ['找音挑战', '在指板上找到目标音', 'home?lab=hunt'],
-  ['即兴伴奏', '和虚拟乐队合奏', 'jam'],
-  ['指板实验室', '探索音阶与级数', 'home?lab=1'],
+const rooms = [
+  ['', '玩和弦'],
+  ['study', '跟谱弹'],
+  ['1', '指板探索'],
+  ['hunt', '找音挑战'],
 ]
 
 function Brand() {
@@ -221,7 +213,7 @@ function Header({ page, changeGuitar }: { page: string; changeGuitar: (kind: Gui
                 toggle(false)
               }}
             >
-              {id === 'tab' && <Upload size={21} />} {title}
+              {title}
             </a>
           ))}
         </nav>
@@ -360,114 +352,6 @@ function Week({ log }: { log: Log }) {
   )
 }
 
-function Daily({ log, goal, profile }: { log: Log; goal: number; profile: () => void }) {
-  const seconds = log[dayKey()] || 0
-  return (
-    <section className="panel daily">
-      <div className="row spaced">
-        <h2>今日练习</h2>
-        <button className="icon" aria-label="设置每日目标" onClick={profile}>
-          <PencilLine size={18} />
-        </button>
-      </div>
-      <div className="row time-block">
-        <div
-          className="goal-ring"
-          style={{
-            background:
-              'conic-gradient(var(--lime) ' + Math.min(100, (seconds / goal / 60) * 100) + '%, #36373c 0)',
-          }}
-        >
-          <div>{seconds >= goal * 60 ? <Check size={28} /> : <Zap size={27} fill="currentColor" />}</div>
-        </div>
-        <div>
-          <div className="time">
-            <strong>{Math.floor(seconds / 60)}</strong> / {goal} 分钟
-          </div>
-          <div className="streak">
-            <Flame size={16} fill="#ff9455" strokeWidth={1.6} /> 连续练习 <b>{getStreak(log)}</b> 天
-          </div>
-        </div>
-      </div>
-      <Week log={log} />
-    </section>
-  )
-}
-
-function Home({
-  completed,
-  last,
-  goal,
-  log,
-  profile,
-}: {
-  completed: number[]
-  last: number
-  goal: number
-  log: Log
-  profile: () => void
-}) {
-  const current = nextLesson(last, completed)
-  const item = lessons[current]
-  return (
-    <>
-      <Studio lesson={current} />
-      <div className="home">
-        <div className="hero-grid">
-          <section className="hero">
-            <img className="cat" src={cat} alt="戴着耳机弹电吉他的黑猫" />
-            <div className="hero-copy">
-              <div className="chapter">
-                <BookOpen size={16} strokeWidth={2.4} />第 {pad(Math.floor(current / 4) + 1)} 章<span />{' '}
-                {chapters[Math.floor(current / 4)].title}
-                <span />第 {current + 1} 课
-              </div>
-              <h2>{item.title}</h2>
-              <p>{item.intro}</p>
-              <div className="row hero-bottom">
-                <a className="hero-cta" href={'#/courses/' + current}>
-                  <Play size={15} fill="currentColor" />
-                  {completed.length === lessons.length
-                    ? '复习课程'
-                    : completed.length || last >= 0
-                      ? '继续学习'
-                      : '开始学习'}
-                </a>
-                <span className="row">
-                  <Clock3 size={16} />
-                  {item.minutes} 分钟
-                </span>
-              </div>
-            </div>
-          </section>
-          <Daily log={log} goal={goal} profile={profile} />
-        </div>
-        <section className="quick">
-          <div className="row spaced">
-            <h2>专项练习</h2>
-            <a className="text-link" href="#/courses">
-              全部课程
-              <ChevronRight size={16} />
-            </a>
-          </div>
-          <div className="quick-grid">
-            {shortcuts.map(([title, sub, page], i) => (
-              <a href={'#/' + page} key={title} className="panel quick-link">
-                <Sticker n={i} />
-                <div>
-                  <h3>{title}</h3>
-                  <p>{sub}</p>
-                </div>
-                <ArrowUpRight size={17} />
-              </a>
-            ))}
-          </div>
-        </section>
-      </div>
-    </>
-  )
-}
-
 function App() {
   const [guitar, changeGuitar] = useSaved<GuitarKind>('guitar', 'acoustic')
   const [route, setRoute] = useState(location.hash)
@@ -508,7 +392,8 @@ function App() {
     return () => window.removeEventListener('hashchange', change)
   }, [])
   const lab = params.get('lab')
-  const studio = page === 'home' && lesson === undefined && !lab
+  const current = nextLesson(last, completed)
+  const minutes = Math.floor((log[dayKey()] || 0) / 60)
   const index = page === 'courses' && sub && lessons[+sub] ? +sub : -1
   useEffect(() => {
     if (index >= 0) {
@@ -520,12 +405,27 @@ function App() {
     <GuitarContext.Provider value={guitar}>
       <Header page={page} changeGuitar={changeGuitar} />
       <main className="wrap" key={route}>
-        {page === 'home' && lab && lesson === undefined && (
-          <div className="lesson-return">
-            <a href="#/home">
-              <ArrowLeft size={16} />
-              返回练习室
-            </a>
+        {page === 'home' && lesson === undefined && (
+          <div className="rooms row spaced">
+            <div className="room-tabs" aria-label="练习模式">
+              {rooms.map(([key, title]) => (
+                <a key={title} href={'#/home' + (key ? '?lab=' + key : '')}
+                  aria-current={(lab || '') === key ? 'page' : undefined}>
+                  {title}
+                </a>
+              ))}
+            </div>
+            <div className="room-progress row">
+              <button className="row" onClick={profile} title="查看练习记录，设置每日目标">
+                <span style={{background: 'conic-gradient(var(--lime) ' + Math.min(100, minutes / goal * 100) + '%, #414047 0)'}} />
+                今日 {minutes} / {goal} 分钟
+              </button>
+              <a className="row" href={'#/courses/' + current} title={lessons[current].title}>
+                <BookOpen size={15} />
+                {completed.length === lessons.length ? '复习课程' : last >= 0 ? '继续第 ' + (current + 1) + ' 课' : '从第 1 课开始'}
+                <ArrowRight size={14} />
+              </a>
+            </div>
           </div>
         )}
         {lesson !== undefined && page !== 'courses' && (
@@ -537,12 +437,11 @@ function App() {
             <span>{lessons[lesson].title}</span>
           </div>
         )}
-        {page === 'home' &&
-          (studio ? (
-            <Home {...{ completed, last, goal, log, profile }} />
-          ) : (
+        {page === 'home' && (
+          lesson !== undefined || lab === '1' || lab === 'hunt' ? (
             <Lab lesson={lesson} challengeOpen={lab === 'hunt'} />
-          ))}
+          ) : lab === 'study' ? <Studio /> : <Playroom />
+        )}
         {page === 'courses' &&
           (index < 0 ? (
             <Courses {...{ last, completed }} />
@@ -589,7 +488,7 @@ function App() {
                 {completed.length}
                 <small> / 24</small>
               </strong>
-              <small>完成课程</small>
+              <small>小测通过</small>
             </div>
             <div>
               <strong>{getStreak(log)}</strong>

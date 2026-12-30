@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   ArrowRight,
-  ArrowDown,
   BadgeCheck,
   Check,
   ChevronDown,
@@ -11,13 +10,12 @@ import {
   EyeOff,
   Headphones,
   Repeat,
-  Volume2,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { audio } from './audio'
 import { Board, type Spot } from './Board'
 import { chapters } from './lessons'
-import { pad, pitch, strings, strumDelay, useSaved, useTransport } from './music'
+import { pad, pitch, read, strings, strumDelay, useSaved, useTransport } from './music'
 import TabScore from './TabScore'
 import { PlayIcon } from './ui'
 import './courses.css'
@@ -33,7 +31,7 @@ export function nextLesson(last: number, completed: number[]) {
 }
 
 const practiceLinks = [
-  { lessons: [0, 1, 2, 3, 7, 12, 13], label: '指板实验室', route: 'home' },
+  { lessons: [0, 1, 2, 3, 7, 12, 13], label: '指板练习', route: 'home' },
   { lessons: [4, 5, 22], label: '节拍器', route: 'tools/metro' },
   { lessons: [6], label: '音程听辨', route: 'ear' },
   { lessons: [8, 9, 10, 11], label: '和弦字典', route: 'tools/chords' },
@@ -44,12 +42,22 @@ const practiceLinks = [
 export default function Courses({ completed, last }: { completed: number[]; last: number }) {
   const allDone = completed.length === lessons.length
   const current = nextLesson(last, completed)
-  const [selected, select] = useState(Math.floor(current / 4))
+  const [selected, select] = useState(Math.floor((last >= 0 ? last : current) / 4))
+  const [practiced] = useState(() =>
+    lessons.map((lesson, i) => read<number[]>('lesson.' + i + '.checks', []).length === lesson.practice.length)
+  )
+  const [preview, setPreview] = useState(-1)
+  const t = useTransport()
   const chapter = chapters[selected]
+
   return (
     <div className="course-map">
-      <div className="row spaced page-heading">
-        <h1>学习路线</h1>
+      <div className="page-heading">
+        <div className="row course-summary">
+          <h1>学习路线</h1>
+          <span>已理解 {completed.length} / {lessons.length}</span>
+          <span>已练习 {practiced.filter(Boolean).length} / {lessons.length}</span>
+        </div>
         <a className="primary" href={'#/courses/' + current}>
           {allDone
             ? '从头复习'
@@ -59,52 +67,82 @@ export default function Courses({ completed, last }: { completed: number[]; last
           <ArrowRight size={17} />
         </a>
       </div>
-      <div className="course-count row">
-        <b>课程进度</b>
-        <span>
-          <i style={{ width: (completed.length / lessons.length) * 100 + '%' }} />
-        </span>
-        {completed.length} / {lessons.length}
+      <div className="chapter-list">
+        {chapters.map((c, i) => (
+          <button
+            key={c.title}
+            aria-pressed={i === selected}
+            onClick={() => {
+              if (selected !== i) t.stop()
+              select(i)
+            }}
+          >
+            <span>{pad(i + 1)}</span>
+            {c.title}
+            <small>
+              {c.lessons.map((lesson, k) => (
+                <i key={lesson.title} className={completed.includes(i * 4 + k) ? 'passed' : ''} />
+              ))}
+            </small>
+          </button>
+        ))}
       </div>
-      <div className="chapters">
-        <div className="panel chapter-list">
-          {chapters.map((c, i) => (
-            <button className="row" key={c.title} aria-pressed={i === selected} onClick={() => select(i)}>
-              <span>{pad(i + 1)}</span>
-              <b>{c.title}</b>
-              <small>
-                第 {i * 4 + 1}–{i * 4 + 4} 课
-              </small>
-              <ChevronRight size={16} />
-            </button>
-          ))}
+      <section className="unit" key={selected} aria-label={chapter.title}>
+        <div className="row spaced unit-intro">
+          <p>{chapter.intro}</p>
+          <small className="row">
+            <Headphones size={15} /> 点音轨试听
+          </small>
         </div>
-        <section className="panel unit" data-chapter={selected + 1}>
-          <div className="row">
-            <strong>{pad(selected + 1)}</strong>
-            <div>
-              <h2>{chapter.title}</h2>
-              <p>{chapter.intro}</p>
-            </div>
-          </div>
-          {chapter.lessons.map((l, k) => {
-            const id = 4 * selected + k
-            return (
-              <a
-                className={'lesson-link' + (id === current && !allDone ? ' current' : '')}
-                href={'#/courses/' + id}
-                key={id}
-              >
+        {chapter.lessons.map((l, k) => {
+          const id = selected * 4 + k
+          const playing = t.playing && preview === id
+          const { steps, bpm } = l.demo
+          const passed = completed.includes(id)
+          return (
+            <div key={id} className="lesson-track" data-current={id === current && !allDone}>
+              <a className="lesson-link" href={'#/courses/' + id}>
                 <b>{pad(id + 1)}</b>
-                <span>{l.title}</span>
-                {completed.includes(id) && <BadgeCheck size={20} color="var(--lime)" aria-label="已完成" />}
+                <div>
+                  <h2>{l.title}</h2>
+                  <p>{l.intro}</p>
+                </div>
+                <span className="track-status">
+                  {passed && <span><BadgeCheck size={15} /> 已理解</span>}
+                  {practiced[id] && <span><Check size={15} /> 已练习</span>}
+                </span>
                 <small>{l.minutes} 分钟</small>
-                <ChevronRight size={16} />
+                <ChevronRight size={17} />
               </a>
-            )
-          })}
-        </section>
-      </div>
+              <button
+                className="track-listen"
+                aria-label={(playing ? '停止试听 ' : '试听 ') + l.title}
+                aria-pressed={playing}
+                onClick={() => {
+                  if (playing) return t.stop()
+                  setPreview(id)
+                  t.start(steps.length, 60 / bpm, (i, at) => pickStep(id, i, at, 1))
+                }}
+              >
+                <span><PlayIcon active={playing} size={14} /></span>
+                <svg viewBox="0 0 184 56" aria-hidden>
+                  {strings.map((midi, s) => <path d={'M0 ' + (8 + 8 * s) + 'h184'} key={midi} />)}
+                  {steps.map((group, i) => (
+                    <g
+                      key={i}
+                      transform={'translate(' + ((i + 0.5) * 184) / steps.length + ',0)'}
+                      className={playing && i === t.pos ? 'sounding' : ''}
+                    >
+                      {playing && i === t.pos && <rect x="-7" y="1" width="14" height="54" rx="7" />}
+                      {group.map(([s]) => <circle key={s} cx="0" cy={8 * s} r="3.1" />)}
+                    </g>
+                  ))}
+                </svg>
+              </button>
+            </div>
+          )
+        })}
+      </section>
     </div>
   )
 }
@@ -138,6 +176,17 @@ const contrasts: [number[], string][] = [
   [[0, 2, 4, 6], '每次换和弦时，单独听低音和旋律落点。'],
 ]
 
+function pickStep(index: number, i: number, at: number, rate: number) {
+  const { steps, bpm } = lessons[index].demo
+  for (const [voice, [s, f]] of steps[i].entries()) {
+    // The syncopation sustains across beat three. The tonal-center example keeps a pedal note.
+    const sustain = (index === 5 && i === 3) || (index === 21 && i === 6)
+    const slots = sustain ? 2 : index === 15 && i % 4 === 0 && s === 5 ? 3 : 1
+    const delay = index === 18 ? (voice * strumDelay) / rate : 0
+    audio.note(strings[s - 1] + f, at + delay, Math.min(3.8, (slots * 60) / bpm / rate - delay), 0.78, s)
+  }
+}
+
 function Demo({ index }: { index: number }) {
   const { steps, bpm, caption } = lessons[index].demo
   const t = useTransport()
@@ -155,28 +204,18 @@ function Demo({ index }: { index: number }) {
   const fingerings = steps.map((group) => group.map(([s, f]) => ({ s: s - 1, f })))
   const positions = fingerings.flat()
   const sounding = pressed ? [pressed] : (fingerings[active] ?? [])
-  function pick(i: number, at: number, rate: number) {
-    for (const [voice, [s, f]] of steps[i].entries()) {
-      // The syncopation sustains across beat three. The tonal-center example keeps a pedal note.
-      const sustain = (index === 5 && i === 3) || (index === 21 && i === 6)
-      const slots = sustain ? 2 : index === 15 && i % 4 === 0 && s === 5 ? 3 : 1
-      const delay = index === 18 ? (voice * strumDelay) / rate : 0
-      audio.note(strings[s - 1] + f, at + delay, Math.min(3.8, (slots * 60) / bpm / rate - delay), 0.78, s)
-    }
-  }
-
   function play(rate: number, repeat: boolean) {
     setPressed(undefined)
     setFocus(-1)
     isolate(false)
-    t.start(steps.length, 60 / bpm / rate, (i, at) => pick(i, at, rate), repeat)
+    t.start(steps.length, 60 / bpm / rate, (i, at) => pickStep(index, i, at, rate), repeat)
   }
   return (
     <div className="demo">
       <div className="row spaced">
         <h2 className="row">
           <Headphones size={20} color="var(--lime)" />
-          听一听，跟着弹
+          跟着弹
         </h2>
         {!blind && (
           <button
@@ -187,7 +226,7 @@ function Demo({ index }: { index: number }) {
               setPressed(undefined)
               setFocus(-1)
               isolate(true)
-              t.start(sequence.length, 60 / bpm / speed, (i, at) => pick(sequence[i], at, speed))
+              t.start(sequence.length, 60 / bpm / speed, (i, at) => pickStep(index, sequence[i], at, speed))
             }}
           >
             <PlayIcon size={12} active={t.playing && excerpt} />
@@ -209,7 +248,11 @@ function Demo({ index }: { index: number }) {
       <div className="lesson-demo">
         {blind ? (
           <div className="blind">
-            <EyeOff size={19} /> 先用耳朵找一找
+            <Headphones size={32} />
+            <strong>{t.playing ? '跟着拨弦声数拍' : '先听一遍，试着哼出来'}</strong>
+            <div className="blind-pulses" aria-hidden>
+              {steps.map((_, i) => <i key={i} className={i === position ? 'now' : ''} />)}
+            </div>
           </div>
         ) : (
           <>
@@ -239,7 +282,7 @@ function Demo({ index }: { index: number }) {
                 t.stop()
                 setPressed(undefined)
                 setFocus(i)
-                pick(i, audio.now() + 0.035, speed)
+                pickStep(index, i, audio.now() + 0.035, speed)
               }}
             />
           </>
@@ -297,10 +340,12 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
   const l = lessons[index]
   const ci = Math.floor(index / 4)
   const [picked, setPicked] = useState(-1)
-  const [showChecks, toggleChecks] = useState(false)
+  const [step, setStep] = useState(
+    location.hash.endsWith('?quiz=1') ? 2 : location.hash.endsWith('?practice=1') ? 1 : 0
+  )
   const [checks, update] = useSaved<number[]>('lesson.' + index + '.checks', [])
   const { label, route } = practiceLinks.find((item) => item.lessons.includes(index))!
-  const demo = useRef<HTMLElement>(null)
+  const practiced = checks.length === l.practice.length
   const correct = picked === l.quiz.answer
   return (
     <div className="lesson">
@@ -309,110 +354,43 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
           <ArrowLeft size={16} />
           学习路线
         </a>
-        <span>
-          第 {pad(ci + 1)} 章 · {chapters[ci].title}
-        </span>
+        <span>第 {pad(ci + 1)} 章 · {chapters[ci].title}</span>
       </div>
       <div className="lesson-body">
         <article>
           <div className="lesson-intro">
             <div className="row">
-              <b>
-                LESSON {pad(index + 1)} / {lessons.length}
-              </b>
-              <Clock3 size={15} /> {l.minutes} 分钟{' '}
-              {done && (
-                <strong className="row">
-                  <BadgeCheck size={17} /> 已完成
-                </strong>
-              )}
+              <b>第 {pad(index + 1)} / {lessons.length} 课</b>
+              <Clock3 size={15} /> {l.minutes} 分钟
             </div>
             <h1>{l.title}</h1>
             <p>{l.intro}</p>
-            <button
-              className="lesson-jump text-link"
-              onClick={() => demo.current?.scrollIntoView({ block: 'start' })}
-            >
-              <Headphones size={16} />
-              {ci === 4 ? '先听示范，再揭开谱面' : '跳到六线谱，听示范跟弹'}
-              <ArrowDown size={15} />
+          </div>
+          <div className="lesson-steps">
+            <button aria-pressed={step === 0} onClick={() => setStep(0)}>讲解</button>
+            <button aria-pressed={step === 1} onClick={() => setStep(1)}>
+              {practiced ? <><Check size={15} />已练习</> : <>上手练 <small>{checks.length}/{l.practice.length}</small></>}
+            </button>
+            <button aria-pressed={step === 2} onClick={() => setStep(2)}>
+              {done ? <><BadgeCheck size={15} />已理解</> : '课后小测'}
             </button>
           </div>
-          {l.blocks.map((b, i) => (
-            <details key={i} className="explain" open={i === 0}>
-              <summary className="row spaced">
-                <h2>{b.title}</h2>
-                <ChevronDown size={18} />
-              </summary>
-              <p>{b.text}</p>
-            </details>
-          ))}
-          <details className="panel quiz" open={location.hash.endsWith('?quiz=1')}>
-            <summary className="row quiz-label">
-              <h3>课后小测</h3>
-              {done ? (
-                <span className="row">
-                  <BadgeCheck size={16} /> 已完成
-                </span>
-              ) : (
-                <small>答对即完成本课</small>
-              )}
-              <ChevronDown size={18} />
-            </summary>
-            <p>{l.quiz.q}</p>
-            {l.quiz.options.map((option, i) => (
-              <button
-                className={'answer' + (picked === i ? (correct ? ' yes' : ' no') : '')}
-                key={i}
-                onClick={() => {
-                  setPicked(i)
-                  if (i === l.quiz.answer) complete()
-                }}
-              >
-                <b>{'ABC'[i]}</b>
-                {option}
-              </button>
-            ))}
-            {picked >= 0 && (
-              <p className={'feedback' + (correct ? '' : ' wrong')}>
-                <b>{correct ? '答对了！' : '再试一次。'}</b>
-                {correct ? l.quiz.why : l.quiz.hint}
-              </p>
-            )}
-          </details>
-          <div className="row spaced lesson-nav">
-            {index > 0 && (
-              <a className="text-link" href={'#/courses/' + (index - 1)}>
-                <ArrowLeft size={15} /> 上一课
-              </a>
-            )}
-            <a
-              className={done ? 'primary' : 'secondary'}
-              href={index === lessons.length - 1 ? '#/courses' : '#/courses/' + (index + 1)}
-            >
-              {index === lessons.length - 1 ? '回到学习路线' : done ? '下一课' : '先看下一课'}
-              <ArrowRight size={16} />
-            </a>
-          </div>
-        </article>
-        <aside ref={demo} className="panel">
-          <Demo index={index} />
-          <div className="row spaced lesson-practice">
-            <button className="row" aria-expanded={showChecks} onClick={() => toggleChecks(!showChecks)}>
-              练习清单
-              <span className={checks.length === l.practice.length ? 'complete' : ''}>
-                {checks.length} / {l.practice.length}
-              </span>
-              <ChevronDown size={17} />
-            </button>
-            <a className="outline" href={'#/' + route + '?lesson=' + index}>
-              <Volume2 size={16} />
-              {label}
-              <ArrowRight size={16} />
-            </a>
-          </div>
-          {showChecks && (
+          {step === 0 && (
+            <div className="lesson-reading">
+              {l.blocks.map((b, i) => (
+                <details key={i} className="explain" open={i === 0}>
+                  <summary className="row spaced">
+                    <h2>{b.title}</h2>
+                    <ChevronDown size={18} />
+                  </summary>
+                  <p>{b.text}</p>
+                </details>
+              ))}
+            </div>
+          )}
+          {step === 1 && (
             <div className="checklist">
+              <p>{practiced ? '已练完这组动作，再试试课后小测。' : '每做到一项，点一下给自己打勾。'}</p>
               {l.practice.map((p, i) => (
                 <button
                   key={i}
@@ -426,6 +404,57 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
               ))}
             </div>
           )}
+          {step === 2 && (
+            <div className="quiz">
+              <p>{l.quiz.q}</p>
+              {l.quiz.options.map((option, i) => (
+                <button
+                  className={'answer' + (picked === i ? (correct ? ' yes' : ' no') : '')}
+                  key={i}
+                  onClick={() => {
+                    setPicked(i)
+                    if (i === l.quiz.answer) complete()
+                  }}
+                >
+                  <b>{'ABC'[i]}</b>
+                  {option}
+                </button>
+              ))}
+              {picked >= 0 && (
+                <p role="status" className={'feedback' + (correct ? '' : ' wrong')}>
+                  <b>{correct ? '答对了！' : '再试一次。'}</b>
+                  {correct ? l.quiz.why : l.quiz.hint}
+                </p>
+              )}
+            </div>
+          )}
+          <div className="row spaced lesson-nav">
+            {index > 0 && (
+              <a className="text-link" href={'#/courses/' + (index - 1)}>
+                <ArrowLeft size={15} /> 上一课
+              </a>
+            )}
+            <a
+              className={step === 2 && done && practiced ? 'primary' : 'text-link'}
+              href={index === lessons.length - 1 ? '#/courses' : '#/courses/' + (index + 1)}
+            >
+              {index === lessons.length - 1 ? '回到学习路线' : '下一课'}
+              <ArrowRight size={15} />
+            </a>
+            {(step !== 2 || (done && !practiced)) && (
+              <button className="secondary" onClick={() => setStep(step === 1 ? 2 : 1)}>
+                {step === 1 ? '课后小测' : step === 2 ? '补练这组动作' : '动手试试'}
+                <ArrowRight size={15} />
+              </button>
+            )}
+          </div>
+        </article>
+        <aside className="panel">
+          <Demo index={index} />
+          <a className="row spaced lesson-practice" href={'#/' + route + '?lesson=' + index}>
+            <span>带着这课去练</span>
+            <strong className="row">{label} <ArrowRight size={16} /></strong>
+          </a>
         </aside>
       </div>
     </div>

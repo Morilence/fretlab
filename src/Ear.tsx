@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import {
   ArrowRight,
   Check,
-  ChevronRight,
+  ArrowUpDown,
+  AudioLines,
+  BookOpen,
   Delete,
-  Ear as EarIcon,
+  Layers,
+  MoveHorizontal,
   Lightbulb,
   RefreshCw,
   Trophy,
@@ -16,7 +19,8 @@ import { audio } from './audio'
 import TabScore from './TabScore'
 import { Term } from './Theory'
 import { echoFrets, names, pitch, scales, spell, strings, strum, useSaved, useTransport } from './music'
-import { PlayIcon, Sticker } from './ui'
+import { PlayIcon } from './ui'
+import { lessons } from './Courses'
 import './practice.css'
 import './ear.css'
 
@@ -116,6 +120,27 @@ function fresh(mode: number, retry?: Question[]) {
     corrected: 0,
     complete: false,
   }
+}
+
+// The same shape for every note lets learners follow each attack without giving away the pitch.
+function ListeningTrace({ count, position }: { count: number; position: number }) {
+  return (
+    <div className="listening-trace" aria-hidden>
+      {Array.from({ length: count }, (_, i) => (
+        <svg viewBox="0 0 280 112" key={i} className={position === i ? 'sounding' : ''}>
+          {Array.from({ length: 17 }, (_, k) => {
+            const y = (k - 8) * 5.6
+            return (
+              <path
+                key={k}
+                d={`M0 56 C48 56 52 ${56 + y} 82 ${56 + y} S125 ${56 - y} 153 ${56 - y} S195 ${56 + y * .6} 218 ${56 + y * .6} S246 56 280 56`}
+              />
+            )
+          })}
+        </svg>
+      ))}
+    </div>
+  )
 }
 
 export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; echo: boolean }) {
@@ -223,60 +248,75 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
   const noteButtons = answered && (
     <div className="ear-notes">
       <div>
-        {sounding.map((n, i) => (
-          <button
-            key={i}
-            data-active={t.playing && ((mode === 2 && !slower) || position === i)}
-            onClick={() => {
-              t.stop()
-              audio.note(n, undefined, 1, 0.86, string)
-            }}
-          >
-            <b>{pitch(n, mode === 1 || mode === 2 ? spell(q.root % 12, n - q.root) : names[n % 12])}</b>
-            {string} 弦 {n - strings[string - 1]} 品
-          </button>
-        ))}
+        {sounding.map((n, i) => {
+          const jump = n - sounding[i - 1]
+          return (
+            <Fragment key={i}>
+              {i > 0 && !echo && (
+                <span className="ear-step">
+                  {jump === 0 ? '同音' : (jump > 0 ? '+' : '−') + Math.abs(jump) + ' 品'}
+                </span>
+              )}
+              <button
+                data-active={t.playing && ((mode === 2 && !slower) || position === i)}
+                onClick={() => {
+                  t.stop()
+                  audio.note(n, undefined, 1, 0.86, string)
+                }}
+              >
+                <b>{pitch(n, mode === 1 || mode === 2 ? spell(q.root % 12, n - q.root) : names[n % 12])}</b>
+                {string} 弦 {n - strings[string - 1]} 品
+              </button>
+            </Fragment>
+          )
+        })}
       </div>
       {mine ? '你的答案' : option === q.answer ? '原题' : '对照'}
-      {echo ? ' · 点音名单听' : ' · ' + options[mode][option]}
+      {echo ? ' · 点音名单听' : ' · ' + options[mode][option] + ' · 点音名单听'}
     </div>
   )
   return (
     <>
-      <div className="page-heading ear-heading row spaced">
+      <div className="page-heading ear-heading">
         <h1>听音训练</h1>
-        <a href="#/tab" className="text-link">
-          <EarIcon size={18} />
-          用自己的录音练耳
-          <ArrowRight size={15} />
-        </a>
-      </div>
-      <div className="ear-layout">
-        <div className="panel ear-menu">
-          <Sticker n={0} />
-          {games.map(([title], i) => (
-            <button key={i} onClick={() => changeMode(i)} className={mode === i ? 'chosen' : ''}>
-              <span>0{i + 1}</span>
-              <b>{title}</b>
-              <small>
-                {i !== mode && sessions[i] && !sessions[i].complete
-                  ? (sessions[i].review ? '错题 ' : '进度 ') +
-                    sessions[i].round +
-                    '/' +
-                    sessions[i].questions.length
-                  : best[i] > 0
-                    ? '最佳 ' + best[i] + '/5'
-                    : null}
-              </small>
-              <ChevronRight size={16} />
-            </button>
-          ))}
-          <a className="text-link" href={'#/courses/' + game[3]}>
-            学习相关课程
+        <div className="row">
+          {lesson !== game[3] && (
+            <a className="text-link" href={'#/courses/' + game[3]}>
+              <BookOpen size={16} />
+              第 {game[3] + 1} 课 · {lessons[game[3]].title}
+            </a>
+          )}
+          <a href="#/tab" className="text-link">
+            导入录音做听写
             <ArrowRight size={15} />
           </a>
         </div>
-        <section className="panel ear-game" data-answered={answered && !complete}>
+      </div>
+      <div className="ear-station">
+        <div className="ear-modes">
+          {games.map(([title], i) => {
+            const Icon = [ArrowUpDown, MoveHorizontal, Layers, AudioLines][i]
+            const saved = sessions[i]
+            return (
+              <button
+                key={i}
+                aria-pressed={mode === i}
+                onClick={() => changeMode(i)}
+              >
+                <Icon size={18} />
+                {title}
+                {i !== mode && saved && !saved.complete ? (
+                  <small>
+                    {saved.review ? '错题 ' : ''}{saved.round}/{saved.questions.length}
+                  </small>
+                ) : best[i] > 0 ? (
+                  <small>最佳 {best[i]}/5</small>
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
+        <section className="ear-game" data-answered={answered && !complete}>
           <div className="row spaced ear-top">
             <span>
               {review ? '错题 ' : '第 '}
@@ -328,7 +368,7 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
             </div>
           ) : (
             <>
-              <h2>{prompt}</h2>
+              <h2 aria-live="polite">{prompt}</h2>
               {answered && echo && (
                 <div className="echo-score">
                   <span>{mine ? '你的答案' : '原题'} · 点谱试听</span>
@@ -346,21 +386,14 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
               )}
               {!echo && noteButtons}
               {!answered && (
-                <div className={'wave' + (t.playing ? ' moving' : '')}>
-                  {Array.from({ length: 41 }, (_, i) => (
-                    <i
-                      key={i}
-                      style={{
-                        height: 10 + Math.sqrt(1 - ((i - 20) / 20) ** 2) * (18 + 38 * Math.cos(i * 37) ** 2),
-                        animationDelay: -i * 0.13 + 's',
-                      }}
-                    />
-                  ))}
-                </div>
+                <ListeningTrace
+                  count={span}
+                  position={t.playing ? (mode === 2 ? 0 : position) : -1}
+                />
               )}
               <div className="row listen">
                 <button
-                  className={answered || (echo && heard) ? 'outline' : 'primary'}
+                  className={answered || heard ? 'outline' : 'primary'}
                   onClick={() => listen()}
                 >
                   <PlayIcon active={normal} />
@@ -379,7 +412,7 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
                   </button>
                 )}
                 {!answered && (
-                  <button className="hint-button" onClick={() => showHint(!hint)}>
+                  <button className="hint-button" aria-expanded={hint} onClick={() => showHint(!hint)}>
                     <Lightbulb size={16} />
                     {hint ? '收起提示' : '提示'}
                   </button>
@@ -419,11 +452,11 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
                     {echoFrets.map((f) => (
                       <button
                         key={f}
-                        disabled={!heard}
+                        disabled={!heard || typed.length === q.notes.length}
                         onClick={() => {
                           t.stop()
                           audio.note(59 + f, undefined, 1, 0.86, 2)
-                          if (typed.length < 4) update({ typed: [...typed, 59 + f] })
+                          update({ typed: [...typed, 59 + f] })
                         }}
                       >
                         <strong>{names[(59 + f) % 12]}</strong>2 弦 {f} 品
@@ -447,6 +480,7 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
                     <button
                       key={o}
                       disabled={!heard}
+                      title={answered ? '试听' + o : undefined}
                       className={answered ? (i === q.answer ? 'yes' : i === picked ? 'no' : '') : ''}
                       data-active={answered && t.playing && option === i}
                       onClick={() => (answered ? listen(i) : respond(i))}
@@ -580,10 +614,6 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
           )}
         </section>
       </div>
-      <a className="text-link ear-related" href={'#/courses/' + game[3]}>
-        学习相关课程
-        <ArrowRight size={15} />
-      </a>
     </>
   )
 }

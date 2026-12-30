@@ -24,6 +24,14 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     materials.add(m)
     return m
   }
+  // The clear finish and the pigment under it have different highlights.
+  function lacquer(color: string, metalness: number, roughness: number, clearcoat: number) {
+    const m = new T.MeshPhysicalMaterial({
+      color, metalness, roughness, clearcoat, clearcoatRoughness: 0.22,
+    })
+    materials.add(m)
+    return m
+  }
   function add(m: T.Material, geometry: T.BufferGeometry, x = 0, y = 0, z = 0) {
     if (!parts.has(m)) parts.set(m, [])
     const geo = geometry.index ? geometry.toNonIndexed() : geometry
@@ -53,7 +61,7 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     add(m, new T.CylinderGeometry(r, r * 1.04, h, sides).rotateX(Math.PI / 2), x, y, z)
   }
   function ring(m: T.Material, x: number, y: number, z: number, r: number, section: number) {
-    add(m, new T.TorusGeometry(r, section, 8, 36), x, y, z)
+    add(m, new T.TorusGeometry(r, section, 8, r > 50 ? 160 : 36), x, y, z)
   }
   function block(
     m: T.Material,
@@ -94,20 +102,45 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     t.repeat.set(1 / span, 1 / height)
     t.offset.y = 0.5
     t.colorSpace = T.SRGBColorSpace
-    t.anisotropy = 4
+    t.anisotropy = 8
     maps.push(t)
     const m = mat(tint, 0, rough)
     m.map = t
     return m
   }
-  const ebony = wood(new URL('./rosewood.webp', import.meta.url).href, 1240, 270, '#cdaf9f', acoustic ? 0.56 : 0.38)
-  const chrome = mat('#fff8f0', 0.98, 0.115),
-    steel = mat('#b6afa8', 0.94, 0.235)
+  const rosewood = new URL('./rosewood.webp', import.meta.url).href
+  const ebony = wood(rosewood, 840, 174, '#f6d8c8', acoustic ? 0.53 : 0.42)
+  ebony.bumpMap = ebony.map
+  ebony.bumpScale = 0.55
+  const chrome = mat('#f5f7fa', 0.96, 0.16),
+    steel = mat('#b8bfc7', 0.88, 0.28)
   const nutMaterial = mat('#f6e7c9', 0.04, 0.25),
     pearl = mat('#eee5d2', 0.24, 0.27)
   const black = mat('#171312', 0.18, 0.36),
     ink = mat('#272220', 0, 0.5)
   const brass = mat('#ddd0a4', 0.77, 0.22)
+  // Stable grain and flecks when the user switches guitars or changes fret count.
+  let seed = 812
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  // Author the finish in model coordinates, with a separate texel density per part.
+  function paint(m: T.MeshStandardMaterial, x: number, y: number, w: number, h: number, density = 2) {
+    const canvas = document.createElement('canvas')
+    canvas.width = w * density
+    canvas.height = h * density
+    const ctx = canvas.getContext('2d')!
+    ctx.setTransform(density, 0, 0, -density, -x * density, (h + y) * density)
+    const texture = new T.CanvasTexture(canvas)
+    texture.colorSpace = T.SRGBColorSpace
+    texture.repeat.set(1 / w, 1 / h)
+    texture.offset.set(-x / w, -y / h)
+    texture.anisotropy = 8
+    maps.push(texture)
+    m.map = texture
+    return ctx
+  }
   function screw(x: number, y: number, z: number, r = 5) {
     disc(black, x, y, z, r, 0.9)
     disc(chrome, x, y, z + 1, r * 0.87, 2)
@@ -121,31 +154,34 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
 
   function electricBody() {
     const maple = wood(new URL('./maple.webp', import.meta.url).href, 480, 280, '#eff3e8', 0.49)
-    const varnish = mat('#ffeedb', 0.11, 0.135),
-      guard = mat('#ffefdb', 0.055, 0.21)
-    // The neck and pickups cast a soft contact shadow over the clear coat.
-    const shade = document.createElement('canvas')
-    shade.width = 1200
-    shade.height = 760
-    const coat = shade.getContext('2d')!
-    const falloff = coat.createRadialGradient(140, 44, 20, 380, 264, 675)
-    falloff.addColorStop(0, '#fffdfa')
-    falloff.addColorStop(0.55, '#dcc7b0')
-    falloff.addColorStop(1, '#89684f')
-    coat.fillStyle = falloff
-    coat.fillRect(0, 0, 1200, 760)
-    coat.filter = 'blur(15px)'
-    coat.fillStyle = '#1a0c08c0'
-    coat.fillRect(214, 323, end - 1254, 141)
-    coat.fillStyle = '#160d0875'
-    for (const x of [1486, 1600, 1716]) coat.fillRect(x - 1061, 310, 43, 155)
-    coat.fillRect(726, 301, 86, 168)
-    const shading = new T.CanvasTexture(shade)
-    shading.repeat.set(1 / 1200, 1 / 760)
-    shading.offset.set(-1040 / 1200, 0.5)
-    shading.colorSpace = T.SRGBColorSpace
-    maps.push(shading)
-    varnish.map = guard.map = shading
+    const varnish = lacquer('#ffffff', 0.46, 0.32, 0.96)
+    const coat = paint(varnish, 1040, -380, 1200, 760, 1.5)
+    const tint = coat.createRadialGradient(1660, 128, 20, 1730, 38, 645)
+    tint.addColorStop(0, '#3b9999')
+    tint.addColorStop(0.45, '#18717b')
+    tint.addColorStop(0.8, '#095063')
+    tint.addColorStop(1, '#062f41')
+    coat.fillStyle = tint
+    coat.fillRect(1040, -380, 1200, 760)
+    // Fine aluminium flakes under the clear coat. Mipmaps blend them at a distance.
+    for (const color of ['#bcf9ff55', '#00152244']) {
+      coat.fillStyle = color
+      for (let i = 0; i < 12500; i++)
+        coat.fillRect(1040 + random() * 1200, random() * 760 - 380, 0.55 + random(), 0.75)
+    }
+    const guard = lacquer('#fffcf1', 0.025, 0.36, 0.45)
+    const ivory = paint(guard, 1092, -240, 870, 500, 1.5)
+    const edge = ivory.createLinearGradient(1460, 246, 1750, -224)
+    edge.addColorStop(0, '#fafbf7')
+    edge.addColorStop(1, '#d5d5c8')
+    ivory.fillStyle = edge
+    ivory.fillRect(1092, -240, 870, 500)
+    ivory.filter = 'blur(12px)'
+    ivory.fillStyle = '#18110bba'
+    ivory.fillRect(1254, -72, end - 1254, 141)
+    ivory.fillStyle = '#1c161090'
+    for (const x of [1486, 1600, 1716]) ivory.fillRect(x - 22, -88, 47, 166)
+    ivory.fillRect(1766, -89, 86, 168)
 
     // The long horn reaches back above the twelfth fret. The neck heel fits
     // inside the pocket, with clearance for both cutaways and a 24th fret.
@@ -175,8 +211,14 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     pickguard.bezierCurveTo(1626, -206, 1492, -174, 1253, -199)
     pickguard.bezierCurveTo(1365, -176, 1410, -115, 1338, -62)
     pickguard.closePath()
-    extrude(black, pickguard, -20, 2, 1)
-    extrude(guard, pickguard, -17, 3, 0.55)
+    coat.beginPath()
+    for (const p of pickguard.getPoints(24)) coat.lineTo(p.x + 1, p.y - 3)
+    coat.closePath()
+    coat.filter = 'blur(6px)'
+    coat.fillStyle = '#020d17ae'
+    coat.fill()
+    extrude(black, pickguard, -19.8, 2.2, 1.1)
+    extrude(guard, pickguard, -17, 2.8, 0.65)
     for (const [x, y] of [
       [1169, 223],
       [1326, 177],
@@ -215,15 +257,27 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
       [1708, -150],
       [1638, -139],
     ]) {
+      ivory.beginPath()
+      ivory.arc(x + 2, y - 5, 24, 0, Math.PI * 2)
+      ivory.fill()
       disc(nutMaterial, x, y, -14, 22, 5)
       disc(nutMaterial, x, y, -4, 17, 17, 36)
       ring(chrome, x, y, 5, 13.6, 1.2)
       block(ink, x, y + 8, 5, 1.8, 7, 1, 0.45)
+      for (let tick = 0; tick < 11; tick++) {
+        const a = (tick - 5) * 0.52
+        add(ink, new T.BoxGeometry(1.1, 2.6, 0.55).rotateZ(a), x - Math.sin(a) * 19, y + Math.cos(a) * 19, -11.4)
+      }
     }
+    block(ink, 1544, -119, -16, 88, 7, 3, 1.4, 0.36)
+    rod(chrome, 1544, -119, -15, 1560, -113, 6, 3.8)
+    block(nutMaterial, 1561, -113, 8, 28, 15, 15, 6, 0.36)
+    for (const sign of [-1, 1]) screw(1544 + sign * 51, -119 + sign * 19, -16, 4)
     block(steel, 1948, -172, -19, 132, 60, 14, 6, 0.45)
     block(black, 1948, -172, -11, 101, 44, 9, 4, 0.45)
     disc(chrome, 1925, -184, -5, 13, 6)
     disc(black, 1925, -184, -1, 7, 2)
+    for (const sign of [-1, 1]) screw(1948 + sign * 53, -172 + sign * 25, -11.4, 4.2)
     rod(chrome, 2191, 0, -70, 2208, 0, -70, 7)
     rod(chrome, 2204, 0, -70, 2212, 0, -70, 12)
     rod(chrome, 1064, 218, -69, 1046, 212, -69, 6)
@@ -242,8 +296,12 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
   }
 
   function steelStringBody() {
-    const binding = mat('#f1d8a6', 0.03, 0.42)
-    const sides = mat('#592819', 0.03, 0.42)
+    const binding = mat('#ffe7bc', 0.03, 0.31)
+    const sides = wood(rosewood, 1080, 275, '#df966d', 0.34)
+    // Use the dark rosewood scan as a grain mask for the stained sides.
+    sides.map!.colorSpace = T.NoColorSpace
+    sides.bumpMap = sides.map
+    sides.bumpScale = 0.65
     const body = new T.Shape()
     body.moveTo(1165, 0)
     body.bezierCurveTo(1165, 194, 1223, 336, 1386, 336)
@@ -259,21 +317,45 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     // The real recess gives the soundhole parallax. Only the back slopes,
     // from 100 mm at the neck joint to 118 mm at the tail.
     const hole = 1464
-    disc(mat('#100805', 0, 0.96), hole, 0, -229, 179, 3, 64)
+    const inside = mat('#1e1009', 0, 0.98)
+    inside.side = T.DoubleSide
+    disc(inside, hole, 0, -229, 179, 3, 96)
+    add(inside, new T.CylinderGeometry(161, 161, 199, 96, 1, true).rotateX(Math.PI / 2), hole, 0, -128)
+    block(mat('#311e10', 0, 0.98), hole, 0, -222, 317, 23, 11, 3)
     body.holes.push(new T.Path().absarc(hole, 0, 170, 0, 2 * Math.PI, false))
-    const ribs = extrude(sides, body, -24, 253, 6).getAttribute('position')
-    for (let i = 0; i < ribs.count; i++) {
-      const z = ribs.getZ(i)
-      ribs.setZ(i, z + ((-24 - z) / 253) * 40 * ((2270 - ribs.getX(i)) / 1111))
+    const back = extrude(sides, body, -24, 253, 6)
+    const lip = extrude(binding, body, -264, 13.5, 6.25)
+    for (const part of [back, lip]) {
+      const ribs = part.getAttribute('position')
+      const uv = part.getAttribute('uv')
+      for (let i = 0; i < ribs.count; i++) {
+        const x = ribs.getX(i)
+        const z = ribs.getZ(i)
+        // Wrap the grain around the waist and down the depth of the sides.
+        uv.setXY(i, Math.atan2(Math.abs(ribs.getY(i)), x - 1710) * 455, z)
+        ribs.setZ(i, z + ((-24 - z) / 253) * 40 * ((2270 - x) / 1111))
+      }
     }
-    body.holes[0] = new T.Path().absarc(hole, 0, 108, 0, 2 * Math.PI, false)
+    body.holes[0] = new T.Path().absarc(hole, 0, 114, 0, 2 * Math.PI, false)
     extrude(binding, body, -17, 12, 5)
-    const top = mat('#fff6ed', 0.02, 0.46)
-    top.map = soundboard(body, hole)
-    maps.push(top.map)
-    add(top, new T.ShapeGeometry(body, 24), 0, 0, -16.7)
-    ring(black, hole, 0, -17, 108, 1.6)
-    ring(brass, hole, 0, -17, 131, 1.7)
+    body.holes[0] = new T.Path().absarc(hole, 0, 108, 0, 2 * Math.PI, false)
+    const top = lacquer('#fffaf1', 0, 0.48, 0.78)
+    const grain = paint(top, 1140, -464, 1152, 928)
+    soundboard(grain, body, hole, random)
+    const plate = new T.ShapeGeometry(body, 48)
+    const pos = plate.getAttribute('position')
+    const normals = plate.getAttribute('normal')
+    // A very shallow radius moves the reflected light across the lacquer as
+    // the player rotates the guitar, keeping the bridge and binding flush.
+    for (let i = 0; i < pos.count; i++) {
+      const x = (pos.getX(i) - 1720) / 7900
+      const y = pos.getY(i) / 6200
+      normals.setXYZ(i, x, y, Math.sqrt(1 - x * x - y * y))
+    }
+    add(top, plate, 0, 0, -16.7)
+    ring(black, hole, 0, -17, 108, 1.9)
+    ring(brass, hole, 0, -16.7, 134, 0.85)
+    ring(brass, hole, 0, -16.7, 121, 0.8)
 
     const guard = new T.Shape()
     guard.moveTo(1332, -83)
@@ -281,10 +363,10 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     guard.bezierCurveTo(1620, -30, 1706, -60, 1706, -142)
     guard.bezierCurveTo(1706, -251, 1596, -257, 1488, -216)
     guard.bezierCurveTo(1416, -188, 1363, -138, 1332, -83)
-    const shell = mat('#f4e5d9', 0.01, 0.58)
-    shell.map = tortoiseshell()
-    maps.push(shell.map)
-    extrude(shell, guard, -13.5, 3, 1)
+    const shell = lacquer('#fff9f4', 0, 0.4, 0.86)
+    tortoiseshell(paint(shell, 1326, -252, 390, 210), random)
+    extrude(black, guard, -15.1, 1.6, 0.8)
+    extrude(shell, guard, -13.5, 1.6, 0.65)
 
     // Rosewood belly bridge, bone saddle and six individual pin holes.
     const foot = new T.Shape()
@@ -294,6 +376,14 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     foot.bezierCurveTo(1863, -107, 1816, -98, 1812, -163)
     foot.lineTo(1771, -163)
     foot.closePath()
+    grain.shadowBlur = 14
+    grain.shadowColor = '#2f1009b8'
+    grain.shadowOffsetY = 9
+    grain.fillStyle = '#341807'
+    grain.beginPath()
+    for (const p of foot.getPoints(24)) grain.lineTo(p.x, p.y)
+    grain.closePath()
+    grain.fill()
     extrude(ebony, foot, 3, 20, 3)
     block(nutMaterial, bridge, 0, 8, 7, 155, 11, 2)
     for (let s = 0; s < 6; s++) {
@@ -320,9 +410,6 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     extrude(sides, head, -14, 36, 6)
     extrude(binding, head, -8.5, 6, 3)
     add(ebony, new T.ShapeGeometry(head, 24), 0, 0, -8)
-    for (const sign of [-1, 1]) {
-      rod(binding, nut, sign * 46, -4, end, sign * (edgeAt(end) - 1), -4, 1.9)
-    }
   }
 
   const neck = new T.Shape()
@@ -341,6 +428,11 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
   shaft.closePath()
   extrude(ebony, shaft, -13, 37, 13)
   extrude(ebony, neck, 0, 17, 2)
+  const trim = acoustic ? nutMaterial : mat('#88604a', 0, 0.36)
+  for (const side of [-1, 1]) {
+    rod(trim, nut, side * 46, -4, end, side * (edgeAt(end) - 1), -4, 1.9)
+    rod(ink, nut, side * 46, -6.5, end, side * (edgeAt(end) - 1), -6.5, 1.5)
+  }
   block(nutMaterial, nut, 0, -4, 10, 95, 20, 2)
   for (let f = 1; f <= count; f++) {
     const x = fretX(f)
@@ -390,20 +482,18 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
   if (acoustic) add(logo, plane, 97, 0, -6.9)
   else add(logo, plane.rotateZ(0.12), 173, -51, -6.9)
 
-  let winding: T.DataTexture | undefined
-  if (acoustic) {
-    // The winding runs across the bronze bass strings and softens with distance.
-    winding = new T.DataTexture(new Uint8Array([
-      255, 255, 255, 255, 210, 210, 210, 255, 88, 88, 88, 255, 163, 163, 163, 255,
-    ]), 1, 4)
-    winding.wrapT = T.RepeatWrapping
-    winding.repeat.y = 380
-    winding.magFilter = T.LinearFilter
-    winding.minFilter = T.LinearMipmapLinearFilter
-    winding.generateMipmaps = true
-    winding.needsUpdate = true
-    maps.push(winding)
-  }
+  // Mipmapped ridges for the wound bass strings, bronze or nickel.
+  const winding = new T.DataTexture(new Uint8Array([
+    255, 255, 255, 255, 220, 220, 220, 255, 108, 108, 108, 255, 170, 170, 170, 255,
+  ]), 1, 4)
+  winding.wrapT = T.RepeatWrapping
+  winding.repeat.y = 740
+  winding.magFilter = T.LinearFilter
+  winding.minFilter = T.LinearMipmapLinearFilter
+  winding.generateMipmaps = true
+  winding.needsUpdate = true
+  maps.push(winding)
+  const viewport = new T.Vector2()
 
   const wires: {
     mesh: T.Mesh<T.CylinderGeometry, T.MeshStandardMaterial>
@@ -420,11 +510,16 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     const r = (acoustic ? [0.7, 0.85, 1.08, 1.28, 1.47, 1.68] : [0.64, 0.79, 0.91, 1.14, 1.32, 1.55])[s]
     const z = wireZ(s)
     const sy = stringY(nut, s)
-    const alloy = mat(s < 3 ? '#f9f6ef' : '#eedcbd', 0.78, 0.31)
-    if (winding && s >= 2) {
-      alloy.map = winding
-      alloy.color.set('#ffc288')
-      alloy.metalness = 0.62
+    const bronze = acoustic && s >= 2
+    const alloy = mat(bronze ? '#ffc38a' : '#f2f5f6', bronze ? 0.54 : 0.65, 0.32)
+    if (bronze || s >= 3) alloy.map = winding
+    // Only pad subpixel wires in the overview. Displacing along the normal
+    // keeps the vibrating centreline and all playable coordinates unchanged.
+    alloy.displacementMap = winding
+    alloy.displacementScale = 0
+    alloy.onBeforeRender = (renderer, _scene, camera) => {
+      const pixelsPerUnit = renderer.getSize(viewport).y * camera.projectionMatrix.elements[5] / 2
+      alloy.displacementBias = Math.max(0, (0.45 + s * 0.023) / pixelsPerUnit - r)
     }
     if (acoustic) {
       rod(steel, x, y + side * 16, -28, x, y + side * 59, -28, 6)
@@ -457,7 +552,7 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     ring(chrome, x, y, 18, 7.1, 1.4)
     disc(ink, x, y, 18, 5.9, 1)
     rod(alloy, x, y - side * (acoustic ? 8 : 4), 10, nut, sy, z, r * 0.93)
-    const g = new T.CylinderGeometry(r, r, bridge - nut, 10, 62, true)
+    const g = new T.CylinderGeometry(r, r, bridge - nut, 16, 62, true)
     g.rotateZ(-Math.PI / 2).translate((bridge + nut) * 0.5, 0, z)
     const pos = g.getAttribute('position')
     for (let v = 0; v < pos.count; v++) {
@@ -484,8 +579,12 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     for (const w of wires) {
       if (w.start === -Infinity) continue
       const t = (now - w.start) / 1000
+      if (t < 0) {
+        animating = true
+        continue
+      }
       const amp = t < 0.54 ? Math.exp(-6 * t) : 0
-      w.mesh.material.emissive.setHex(0xc6ff48).multiplyScalar(amp + (w.lit ? 0.45 : 0))
+      w.mesh.material.emissive.setHex(0x9cff24).multiplyScalar(amp + (w.lit ? 0.68 : 0))
       const pos = w.mesh.geometry.getAttribute('position')
       const displacement = Math.sin(t * 94) * 4 * amp
       for (let i = 0; i < pos.count; i++) {
@@ -504,12 +603,12 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
     lightStrings(strings: number[]) {
       wires.forEach((wire, i) => {
         wire.lit = strings.includes(i)
-        wire.mesh.material.emissive.setHex(0xc6ff48).multiplyScalar(wire.lit ? 0.45 : 0)
+        wire.mesh.material.emissive.setHex(0x9cff24).multiplyScalar(wire.lit ? 0.68 : 0)
       })
       invalidate()
     },
-    pluck: (s: number, f: number) => {
-      wires[s].start = performance.now()
+    pluck: (s: number, f: number, delay = 0) => {
+      wires[s].start = performance.now() + delay
       wires[s].x = fretX(f)
       invalidate()
     },
@@ -521,92 +620,116 @@ export function instrument(count: number, invalidate: () => void, kind: 'acousti
   }
 }
 
-// Both the extruded shapes and the soundboard use the model's X/Y as UVs.
-function soundboard(body: T.Shape, hole: number) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 1152
-  canvas.height = 928
-  const ctx = canvas.getContext('2d')!
-  ctx.setTransform(1, 0, 0, -1, -1140, 464)
-  const finish = ctx.createRadialGradient(1560, 138, 40, 1692, 0, 666)
-  finish.addColorStop(0, '#ffdb97')
-  finish.addColorStop(0.65, '#efba71')
-  finish.addColorStop(1, '#c78142')
+function soundboard(ctx: CanvasRenderingContext2D, body: T.Shape, hole: number, random: () => number) {
+  const finish = ctx.createRadialGradient(1625, 96, 40, 1692, 0, 672)
+  finish.addColorStop(0, '#f3bd73')
+  finish.addColorStop(0.5, '#e3a75e')
+  finish.addColorStop(0.8, '#ca8645')
+  finish.addColorStop(1, '#a35b2b')
   ctx.fillStyle = finish
   ctx.fillRect(1140, -464, 1152, 928)
-  // Mirrored quarter-sawn grain across the centre seam.
-  for (let y = 0; y < 457; y += 2.8 + 0.9 * Math.sin(y * 1.6)) {
-    ctx.lineWidth = 1.2 + 0.5 * Math.sin(y * 0.8)
-    ctx.strokeStyle = y % 7 < 2 ? '#fff4c83b' : '#65300d26'
+
+  // Mirror each growth ring at the bookmatched seam. Broad earlywood bands
+  // and intermittent fine, dark latewood lines avoid an even striped pattern.
+  for (let y = 0; y < 464; y += 1.4 + random() * 3) {
+    const wave = 2.6 * Math.sin(y * 0.04) + 1.5 * Math.sin(y * 0.12)
+    const drift = 3.4 * Math.sin(y * 0.024) + random() * 0.55
     ctx.beginPath()
     for (const sign of [-1, 1]) {
-      const h = y * sign
-      ctx.moveTo(1080, h)
-      ctx.quadraticCurveTo(1650, h + 2 * Math.sin(y * 0.07), 2300, h * 1.018)
+      ctx.moveTo(1120, y * sign)
+      ctx.bezierCurveTo(1500, (y + wave) * sign, 1940, (y - drift) * sign, 2310, (y * 1.02 + drift) * sign)
     }
+    ctx.lineWidth = 3 + random() * 13
+    ctx.strokeStyle = random() < 0.46 ? '#ffebae0c' : '#7434110c'
+    ctx.stroke()
+    ctx.lineWidth = 0.4 + random() * 1.35
+    ctx.strokeStyle = random() < 0.38 ? '#ffebbc56' : '#712d1048'
     ctx.stroke()
   }
+  for (let i = 0; i < 5200; i++) {
+    ctx.fillStyle = i % 3 === 0 ? '#fff3ca2e' : '#803b191f'
+    ctx.fillRect(1140 + random() * 1152, random() * 928 - 464, 1 + random() * 22, 0.5)
+  }
+  ctx.fillStyle = '#8e431638'
+  ctx.fillRect(1140, -0.75, 1152, 1.5)
   ctx.beginPath()
-  for (const p of body.getPoints(24)) ctx.lineTo(p.x, p.y)
+  for (const p of body.getPoints(48)) ctx.lineTo(p.x, p.y)
   ctx.closePath()
-  for (const [width, color] of [[14, '#331806'], [10, '#ffde9f'], [6, '#291400']] as const) {
+  for (const [width, color] of [
+    [75, '#64250d0a'], [36, '#70270811'], [21, '#50270b26'],
+    [17, '#321b0b'], [13, '#ffe8b4'], [9, '#311b10'], [5, '#fff1c8'],
+  ] as const) {
     ctx.lineWidth = width
     ctx.strokeStyle = color
     ctx.stroke()
   }
-  ctx.filter = 'blur(9px)'
-  ctx.fillStyle = '#401608aa'
-  ctx.fillRect(1140, -74, 218, 139)
-  ctx.fillRect(1767, -158, 77, 298)
-  ctx.filter = 'none'
+  ctx.save()
+  ctx.shadowBlur = 18
+  ctx.shadowColor = '#321909a3'
+  ctx.shadowOffsetY = 8
+  ctx.fillStyle = '#341807'
+  ctx.fillRect(1158, -58, 180, 116)
   ctx.translate(hole, 0)
+  ctx.shadowBlur = 0
+  ctx.shadowColor = 'transparent'
   for (const [radius, color] of [
-    [140, '#582c16'], [137, '#ffedba'], [134, '#341708'], [122, '#fee8bd'],
-    [119, '#411e10'], [116, '#ffc178'], [112, '#2d190e'],
+    [141, '#4d2713'], [139, '#ffe2a6'], [136, '#331909'], [122, '#ffe4b6'],
+    [119, '#3b200e'], [116, '#f4bb72'], [112, '#21150f'],
   ] as const) {
     ctx.beginPath()
     ctx.arc(0, 0, radius, 0, Math.PI * 2)
     ctx.fillStyle = color
     ctx.fill()
   }
-  for (let i = 0; i < 96; i++) {
-    ctx.rotate(Math.PI / 48)
-    ctx.fillStyle = i % 2 ? '#d6974c' : '#e8dfbc'
+  const mosaic = ['#99c1ac', '#ffde9b', '#c37a4b', '#efe5c1', '#81a5a1', '#ffddae']
+  for (let i = 0; i < 108; i++) {
+    ctx.rotate(Math.PI / 54)
+    ctx.fillStyle = mosaic[i % mosaic.length]
     ctx.beginPath()
-    ctx.moveTo(123, 0)
-    ctx.lineTo(128, 3)
-    ctx.lineTo(133, 0)
-    ctx.lineTo(128, -3)
+    ctx.moveTo(122, 0)
+    ctx.lineTo(128, 3.5)
+    ctx.lineTo(134, 0)
+    ctx.lineTo(128, -3.5)
     ctx.fill()
+    ctx.fillStyle = '#502d21'
+    ctx.fillRect(126.75, -1.25, 2.5, 2.5)
   }
-  const texture = new T.CanvasTexture(canvas)
-  texture.colorSpace = T.SRGBColorSpace
-  texture.repeat.set(1 / 1152, 1 / 928)
-  texture.offset.set(-1140 / 1152, 0.5)
-  texture.anisotropy = 4
-  return texture
+  ctx.restore()
 }
 
-function tortoiseshell() {
-  const canvas = document.createElement('canvas')
-  canvas.width = 336
-  canvas.height = 180
-  const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#25100c'
-  ctx.fillRect(0, 0, 336, 180)
-  for (let i = 0; i < 240; i++) {
-    const x = 168 + 164 * Math.sin(i * 91.63)
-    const y = 90 + 90 * Math.cos(i * 35.7)
-    const r = 10 + 6 * Math.sin(i)
-    const fleck = ctx.createRadialGradient(x, y, 0, x, y, r)
-    fleck.addColorStop(0, i % 4 ? '#97331f99' : '#ee8944aa')
-    fleck.addColorStop(1, '#51170a00')
-    ctx.fillStyle = fleck
-    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+function tortoiseshell(ctx: CanvasRenderingContext2D, random: () => number) {
+  // Layer smooth noise at several scales to form irregular translucent amber
+  // islands and darker veins. Generate once, then let the GPU filter the map.
+  const field = Float32Array.from({ length: 128 * 128 }, random)
+  function noise(x: number, y: number) {
+    const ix = Math.floor(x)
+    const iy = Math.floor(y)
+    const u = T.MathUtils.smoothstep(x - ix, 0, 1)
+    const v = T.MathUtils.smoothstep(y - iy, 0, 1)
+    const p = iy * 128 + ix
+    return T.MathUtils.lerp(
+      T.MathUtils.lerp(field[p], field[p + 1], u),
+      T.MathUtils.lerp(field[p + 128], field[p + 129], u),
+      v
+    )
   }
-  const texture = new T.CanvasTexture(canvas)
-  texture.colorSpace = T.SRGBColorSpace
-  texture.repeat.set(1 / 390, 1 / 199)
-  texture.offset.set(-1326 / 390, 251 / 199)
-  return texture
+  const { width, height } = ctx.canvas
+  const image = ctx.createImageData(width, height)
+  const rgba = image.data
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const u = (x / width) * 14
+      const v = (y / height) * 7.5
+      const n = noise(u, v) * 0.56 + noise(u * 2, v * 2) * 0.25 +
+        noise(u * 4, v * 4) * 0.13 + noise(u * 8, v * 8) * 0.06
+      const red = T.MathUtils.smoothstep(n, 0.37, 0.6)
+      const amber = T.MathUtils.smoothstep(n, 0.53, 0.76)
+      const i = (y * width + x) * 4
+      rgba[i] = 34 + 83 * red + 101 * amber
+      rgba[i + 1] = 13 + 18 * red + 74 * amber
+      rgba[i + 2] = 9 + 7 * red + 26 * amber
+      rgba[i + 3] = 255
+    }
+  }
+  ctx.putImageData(image, 0, 0)
 }

@@ -1,3 +1,154 @@
+.g3-view[data-instrument] :is(.g3-spot,.g3-scale),
+.g3-view:not([data-instrument]) .g3-plucking {
+  display: none;
+}
+.g3-pick, .neck-pin, .sweep-pin {
+  position: absolute;
+  margin: 0;
+  inset: 0 auto auto 0;
+  z-index: 1;
+}
+.g3-pick {
+  transform-origin: 0 50%;
+  min-height: 0;
+  transition: none;
+  cursor: crosshair;
+  touch-action: none;
+}
+.g3-pick:disabled { pointer-events: none }
+.g3-neck {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 50%;
+  cursor: zoom-in;
+}
+.g3-view[data-macro] .g3-neck {display: none}
+.g3-pick[data-string="0"]::after, .g3-pick[data-bass]::after {
+  content: "";
+  position: absolute;
+  inset: -25px 0 0;
+}
+.g3-pick[data-bass]::after { inset: 0 0 -25px }
+.g3-resonance {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+}
+.g3-view[data-macro] .g3-resonance { --ring-size: 1.54 }
+.g3-resonance i::before, .g3-resonance i::after {
+  content: "";
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  left: -120px;
+  top: -120px;
+  border: 3px solid #fffbe5;
+  box-shadow: inset 0 0 26px var(--accent), 0 0 45px var(--accent);
+  border-radius: 50%;
+  animation: resonance .78s cubic-bezier(.18,.6,.42,1) both;
+}
+.g3-resonance i::after {
+  animation-delay: .12s;
+  animation-duration: .54s;
+}
+@keyframes resonance {
+  0% { opacity: 0; scale: .58 }
+  14% { opacity: .85 }
+  100% { opacity: 0; scale: var(--ring-size, 2.95) }
+}
+.g3-pick:is(:hover, :focus-visible, [data-struck])::before {
+  content: '';
+  display: block;
+  height: 2px;
+  background: #ecff9b;
+  box-shadow: 0 0 7px 1px #caff48;
+}
+.g3-pick[data-struck]::before {
+  animation: string-hit .3s both;
+}
+@keyframes string-hit {
+  0%,40% {translate: 0 -3px}
+  20%,60% {translate: 0 3px}
+  80% {translate: 0 -1px}
+}
+.neck-pin, .sweep-pin {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--text-xs);
+  color: #eee;
+  background: #171719e6;
+  padding: 6px 12px;
+  border: 1px solid #ffffff35;
+  border-radius: var(--radius-pill);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 5px 17px #0004;
+  transform: translate(-50%, calc(-100% - 42px));
+  white-space: nowrap;
+  animation: pin-in .6s .25s both;
+}
+.g3-neck:hover + .neck-pin, :is(.neck-pin, .sweep-pin):is(:hover, :focus-visible) {
+  border-color: var(--lime);
+  color: var(--lime);
+}
+.sweep-pin {
+  transform: translate(-80%, 76px);
+}
+.g3-view[data-macro] canvas {
+  mask-image: linear-gradient(90deg, transparent 240px, #000 350px calc(100% - 68px), transparent), linear-gradient(transparent, #000 13% 87%, transparent);
+  mask-composite: intersect;
+  cursor: default;
+}
+.g3-view[data-macro] .sweep-pin {transform: translate(-50%, 53px)}
+.g3-view[data-macro] .sweep-pin::after {left: 50%; height: 53px}
+.g3-view[data-macro] .neck-pin {transform: translate(-50%, calc(-100% - 28px))}
+.g3-view[data-macro] .neck-pin::after {height: 28px}
+.g3-pick span {display: none}
+.g3-view[data-macro] .g3-pick span {
+  display: grid;
+  place-items: center;
+  height: min(22px, 100% - 1px);
+  aspect-ratio: 1;
+  position: absolute;
+  left: -28px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  color: #fdf6e9;
+  border: 1px solid #fff4;
+  background: #151418ee;
+  box-shadow: 0 2px 5px #0006;
+  font-size: 12px;
+  font-weight: 600;
+}
+.g3-view[data-macro] .g3-pick:is(:hover, [data-struck]) span {background: var(--lime); color: #151515}
+.g3-view[data-instrument] .g3-pick {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M2 25Q-1 0 14 2C28 4 33 21 3 26Z' fill='%23d7ff61' stroke='%23131212' stroke-width='1.5'/%3E%3Cpath d='M7 13l6 6m-2-10 6 6' fill='none' stroke='%23131212' stroke-width='2'/%3E%3C/svg%3E") 2 25, crosshair;
+}
+.neck-pin i, .sweep-pin i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lime);
+  box-shadow: 0 0 8px #d0ff5870;
+}
+.sweep-pin i { background: var(--accent) }
+.neck-pin::after, .sweep-pin::after {
+  content: '';
+  position: absolute;
+  width: 1px;
+  top: 100%;
+  height: 42px;
+  left: 50%;
+  background: linear-gradient(#fff5, #fffe);
+}
+.sweep-pin::after {
+  left: 80%;
+  top: auto;
+  bottom: 100%;
+  height: 76px;
+}
+@keyframes pin-in { from {opacity:0} }
 .g3-scroll {
   width: 100%;
   height: 100%;

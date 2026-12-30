@@ -104,6 +104,35 @@
   color: var(--purple);
   font-size: var(--text-lg);
 }
+.hm-triad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+.hm-triad button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-lg);
+  background: #121315;
+  border-radius: var(--radius-md);
+}
+.hm-triad small {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.hm-triad button[aria-current] {
+  background: #d0baff1c;
+  color: var(--purple);
+}
+.hm-triad button:hover {
+  box-shadow: inset 0 0 0 1px var(--purple);
+}
+.hm-triad button[aria-current] small {
+  color: inherit;
+}
 .hm-lab {
   margin-top: var(--space-4);
 }

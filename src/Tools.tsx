@@ -122,6 +122,56 @@ const rhythmExercises: Record<number, { bpm: number; division: number; title: st
   },
 }
 
+// Both dials share a semicircle. Values run from the low end on the left to the high end on the right.
+function Gauge({
+  ticks,
+  value,
+  accents,
+  division = 1,
+}: {
+  ticks: number
+  value: number | null
+  accents?: number[]
+  division?: number
+}) {
+  return (
+    <svg className="tl-dial" viewBox="0 0 400 200" aria-hidden="true">
+      <path d="M 22 188 A 178 178 0 0 1 378 188" pathLength={100} />
+      {!accents && <path className="tl-target" d="M 22 188 A 178 178 0 0 1 378 188" pathLength={100} />}
+      {Array.from({ length: ticks + 1 }, (_, i) => {
+        const major = i % (accents ? division : 5) === 0
+        return (
+          <line
+            key={i}
+            x1="200"
+            x2="200"
+            y1="18"
+            y2={major ? 32 : 24}
+            transform={`rotate(${(i / ticks - 0.5) * 180} 200 188)`}
+            className={major ? 'major' : ''}
+          />
+        )
+      })}
+      {accents?.map((beat) => (
+        <path
+          key={beat}
+          className="tl-accent"
+          d="M 22 188 A 178 178 0 0 1 378 188"
+          pathLength={100}
+          strokeDasharray={`${(100 * division) / ticks - 1} 100`}
+          strokeDashoffset={-(100 * beat * division) / ticks - 0.5}
+        />
+      ))}
+      {value !== null && (
+        <g className="tl-needle" style={{ transform: `rotate(${(value - 0.5) * 180}deg)` }}>
+          <line x1="200" x2="200" y1="10" y2="35" />
+          <circle cx="200" cy="10" r="5" />
+        </g>
+      )}
+    </svg>
+  )
+}
+
 function Metronome({ lesson }: { lesson?: number }) {
   const preset = lesson === undefined ? undefined : rhythmExercises[lesson]
   const [rhythm, setRhythm] = useSaved(
@@ -147,6 +197,9 @@ function Metronome({ lesson }: { lesson?: number }) {
   const subdivision = subdivisions[division - 1]
   const exercise = meter === 2 && preset?.division === division ? preset : undefined
   const tick = comparing ? pos % 6 : pos
+  const accentLabel = accents.length
+    ? '第 ' + [...accents].sort().map((i) => i + 1).join('、') + ' 拍加重'
+    : '没有重音'
   const [taps, setTaps] = useState<number[]>([])
   useEffect(() => {
     if (!taps.length) return
@@ -195,12 +248,11 @@ function Metronome({ lesson }: { lesson?: number }) {
     <>
       <section className="tl-panel tl-instrument">
         <div className="tl-title">
-          <h2>
+          <h2 className="tl-readout">
             <Timer />
-            节拍器
+            {comparing ? '重音对比' : playing ? '正在打拍' : '点数字切换重音'}
           </h2>
           <span className="tl-tag">
-            {comparing && '示范 · '}
             {count}/{unit} 拍
           </span>
         </div>
@@ -213,16 +265,51 @@ function Metronome({ lesson }: { lesson?: number }) {
           >
             <Minus />
           </button>
-          <div>
-            <strong>{bpm}</strong>
-            <span>
+          <div className="tl-face">
+            <Gauge
+              ticks={count * division}
+              division={division}
+              accents={accents}
+              value={playing ? (tick + 0.5) / (count * division) : null}
+            />
+            <div className="tl-beats">
+              {Array.from({ length: count }, (_, i) => (
+                <button
+                  key={i}
+                  style={{
+                    left: 50 + 32 * Math.sin(((i + 0.5) / count - 0.5) * Math.PI) + '%',
+                    top: 94 - 64 * Math.cos(((i + 0.5) / count - 0.5) * Math.PI) + '%',
+                  }}
+                  aria-label={'第 ' + (i + 1) + ' 拍重音'}
+                  disabled={comparing}
+                  aria-pressed={accents.includes(i)}
+                  data-active={Math.floor(tick / division) === i}
+                  onClick={() =>
+                    change({ accents: accents.includes(i) ? accents.filter((x) => x !== i) : [...accents, i] })
+                  }
+                >
+                  {i + 1}
+                  {division > 1 && (
+                    <span>
+                      {[i + 1, ...subdivision.countIn].map((syllable, j) => (
+                        <i key={j} data-active={tick === i * division + j}>
+                          {syllable}
+                        </i>
+                      ))}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <div className="tl-tempo-value">
+              <strong>{bpm}</strong>
               <Term
                 topic="tempo"
                 label="BPM"
                 detail={`当前每分钟 ${bpm} 个${unit === 8 ? '八' : '四'}分音符。跟着旋律连续点「跟拍定速」，就能测出速度。`}
                 onOpen={stop}
               />
-            </span>
+            </div>
           </div>
           <button
             aria-label="提高 1 BPM"
@@ -253,37 +340,12 @@ function Metronome({ lesson }: { lesson?: number }) {
             <span>240</span>
           </div>
         </div>
-        <div className="tl-beats" data-compound={unit === 8}>
-          {Array.from({ length: count }, (_, i) => (
-            <button
-              key={i}
-              aria-label={'第 ' + (i + 1) + ' 拍重音'}
-              disabled={comparing}
-              aria-pressed={accents.includes(i)}
-              data-active={Math.floor(tick / division) === i}
-              onClick={() =>
-                change({ accents: accents.includes(i) ? accents.filter((x) => x !== i) : [...accents, i] })
-              }
-            >
-              {i + 1}
-              {division > 1 && (
-                <span>
-                  {[i + 1, ...subdivision.countIn].map((syllable, j) => (
-                    <i key={j} data-active={tick === i * division + j}>
-                      {syllable}
-                    </i>
-                  ))}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
         <p className="tl-beat-tip">
           {comparing
             ? unit === 4
               ? '2 + 2 + 2　每两声踩一次脚'
               : '3 + 3　每三声踩一次脚'
-            : `每小节 ${count * division} 声 · 点数字切换重音`}
+            : `每小节 ${count * division} 声 · ${accentLabel}`}
         </p>
         <div className="tl-actions">
           <button className="tl-main" onClick={() => (playing ? stop() : run(rhythm))}>
@@ -358,7 +420,7 @@ function Metronome({ lesson }: { lesson?: number }) {
             ))}
           </div>
         </div>
-        <details className="tl-tip" open={comparing || !!exercise}>
+        <details className="tl-tip" key={comparing ? 'compare' : 'practice'} open>
           <summary>
             {comparing
               ? '为什么速度数字变了？'
@@ -514,7 +576,7 @@ function Tuner() {
   const status = playing
     ? '示范 · ' + (tuned ? '标准音' : offset < 0 ? '偏低 30 音分' : '偏高 30 音分')
     : mode === 'off'
-      ? '可手动对音'
+      ? '拨空弦，和标准音比一比'
       : mode === 'waiting'
         ? '等待麦克风权限'
         : cents === null
@@ -531,28 +593,25 @@ function Tuner() {
     <>
       <section className="tl-panel tl-instrument">
         <div className="tl-title">
-          <h2>
+          <h2 className="tl-readout">
             <AudioLines />
-            调音器
+            {playing ? '正在示范' : mode === 'on' ? '麦克风已开启' : '手动对音'}
           </h2>
           <span className="tl-tag">A4 = 440 Hz</span>
         </div>
         <div className="tl-tuner" data-tuned={tuned}>
-          <p>
-            {index + 1} 弦目标音 · {hz(target).toFixed(2)} Hz
-          </p>
-          <strong>{pitch(target)}</strong>
-          <b>{status}</b>
-          <div className="tl-gauge">
-            {Array.from({ length: 51 }, (_, i) => (
-              <span key={i} />
-            ))}
-            {cents !== null && <i style={{ left: Math.min(100, Math.max(0, cents + 50)) + '%' }} />}
-          </div>
-          <div className="tl-scale">
-            <span>−50</span>
-            <span>0</span>
-            <span>+50</span>
+          <div className="tl-face">
+            <Gauge ticks={50} value={cents === null ? null : Math.min(1, Math.max(0, (cents + 50) / 100))} />
+            <div className="tl-pitch-value">
+              <p>{index + 1} 弦 · {hz(target).toFixed(2)} Hz</p>
+              <strong>{pitch(target)}</strong>
+              <b>{status}</b>
+            </div>
+            <div className="tl-scale">
+              <span>−50</span>
+              <span>0</span>
+              <span>+50</span>
+            </div>
           </div>
           <div className="tl-reading">
             <span>{reading ? reading.toFixed(1) : '—'} Hz</span>
@@ -595,6 +654,7 @@ function Tuner() {
                 <span>{i + 1} 弦</span>
                 <i style={{ height: 1 + i * 0.65 }} />
                 <b>{pitch(strings[i])}</b>
+                <small>{hz(strings[i]).toFixed(1)} Hz</small>
               </button>
             ))}
           </div>
@@ -651,7 +711,7 @@ const openShapes: Record<string, string[]> = {
   B7: ['x21202', 'x21304'],
 }
 
-function chordShapes(root: number, type: number) {
+export function chordShapes(root: number, type: number) {
   const { suffix, e, a } = templates[type]
   const open = openShapes[names[root] + suffix]
   const patterns = [
@@ -811,7 +871,13 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
                     x2={x(i)}
                     y1="32"
                     y2="212"
-                    stroke={highlight === i || (highlight === -2 && fret >= 0) ? '#bdf765' : '#8b8d92'}
+                    stroke={
+                      highlight === i || (highlight === -2 && fret >= 0)
+                        ? 'var(--lime)'
+                        : steps[i] === step
+                          ? 'var(--purple)'
+                          : '#8b8d92'
+                    }
                     strokeWidth={3.6 - i * 0.46}
                   />
                   {fret <= 0 && (
@@ -827,9 +893,9 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
                       fontSize="17"
                       fill={
                         highlight === i || highlight === -2
-                          ? '#bdf765'
+                          ? 'var(--lime)'
                           : steps[i] === step
-                            ? '#c5b4ff'
+                            ? 'var(--purple)'
                             : '#dddfe2'
                       }
                     >
@@ -845,7 +911,7 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
                   y1={y(base)}
                   y2={y(base)}
                   strokeWidth="29"
-                  stroke="#bdf765"
+                  stroke="var(--lime)"
                   strokeLinecap="round"
                 />
               )}
@@ -853,7 +919,12 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
                 (fret, i) =>
                   fret > 0 && (
                     <g key={i}>
-                      <circle cx={x(i)} cy={y(fret)} r="15" fill={highlight === i ? '#c6adff' : '#bdf765'} />
+                      <circle
+                        cx={x(i)}
+                        cy={y(fret)}
+                        r="15"
+                        fill={steps[i] === step ? 'var(--purple)' : 'var(--lime)'}
+                      />
                       <text x={x(i)} y={y(fret) + 5} fontSize="16" fontWeight={750} fill="#17200d">
                         {fingers[i]}
                       </text>
@@ -890,6 +961,12 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
                 onOpen={stop}
               />
             </h3>
+            <div className="tl-interval" aria-label={`与根音相隔 ${step} 个半音`}>
+              {Array.from({ length: 12 }, (_, i) => (
+                <i key={i} data-tone={quality.steps.includes(i)} data-selected={step === i} />
+              ))}
+            </div>
+            <p>{step ? '与根音相隔 ' + step + ' 个半音' : '和弦的起点'}</p>
             <p>{locations.join('、') || '此按法省略该音，点音名可单听。'}</p>
             {!!locations.length && <p>点琴弦或音名试听</p>}
             <details>
@@ -952,7 +1029,7 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
         <div className="tl-chord-header">
           <h2>
             <Grid3X3 />
-            和弦字典
+            选和弦
           </h2>
           <button
             className="tl-view-chord"
@@ -1003,6 +1080,7 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
                   {templates[i].suffix}
                 </b>
                 {q.name}
+                <span>{q.steps.map((n) => degrees[n]).join('　')}</span>
               </button>
             ))}
           </div>

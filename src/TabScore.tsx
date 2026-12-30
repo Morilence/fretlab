@@ -32,6 +32,7 @@ export default function TabScore({
   const scroll = useRef<HTMLDivElement>(null)
   const [width, resize] = useState(0)
   const [left, setLeft] = useState(0)
+  const [focused, setFocused] = useState(0)
   const [vf, setVex] = useState<Vex>()
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -69,6 +70,9 @@ export default function TabScore({
   const barWidth = Math.max(width / visible, minWidth)
   const first = Math.max(0, Math.min(left, bars - 1) - 1)
   const end = Math.min(bars, first + visible + 3)
+  const entry = focused >= first * slots && focused < Math.min(end * slots, steps.length)
+    ? focused - (joinedPairs?.[Math.floor(focused / 2)] ? focused % 2 : 0)
+    : first * slots
   const playing = active >= 0 && active < steps.length
 
   // Limit engraving to a few nearby measures even for a long imported track.
@@ -170,6 +174,15 @@ export default function TabScore({
               key={index}
               type="button"
               className="ft-hit"
+              tabIndex={index === entry ? 0 : -1}
+              onFocus={() => setFocused(index)}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+                e.preventDefault()
+                const cells = Array.from(scroll.current!.querySelectorAll<HTMLButtonElement>('.ft-hit'))
+                const next = cells[cells.indexOf(e.currentTarget) + (e.key === 'ArrowRight' ? 1 : -1)]
+                next?.focus()
+              }}
               aria-label={
                 '第 ' +
                 (barOffset + bar + 1) +

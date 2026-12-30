@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Download, Headphones, Layers, ScanLine, Square } from 'lucide-react'
 import type { Detection, RecognitionMessage } from './recognize'
 
@@ -30,6 +30,24 @@ export function waveData(size: number, rate: number) {
   data.setUint32(36, 0x64617461)
   data.setUint32(40, size, true)
   return data
+}
+
+export function wavePath(samples: Float32Array, bars: number) {
+  const peaks = Array.from({ length: bars }, (_, i) => {
+    const end = ((i + 1) * samples.length) / bars
+    let peak = 0
+    for (let x = Math.floor((i * samples.length) / bars); x < end; x++) {
+      peak = Math.max(peak, Math.abs(samples[x]))
+    }
+    return peak
+  })
+  const max = Math.max(0.01, ...peaks)
+  return peaks
+    .map((peak, i) => {
+      const h = Math.round((peak / max) * 35) + 1
+      return `M${i * 4 + 2} ${40 - h}v${2 * h}`
+    })
+    .join('')
 }
 
 function recognitionWorker() {
@@ -64,6 +82,14 @@ export default function AnalyzeAudio({
   const [progress, setProgress] = useState<number | null>(null)
   const [splitting, setSplitting] = useState(false)
   const [stems, setStems] = useState<Stems | null>(null)
+  const channels = useMemo(() => {
+    if (!stems || !samples) return null
+    const original = samples.subarray(Math.round(start * 22050), Math.round(end * 22050))
+    return (Object.keys(tracks) as Track[]).map((name) => ({
+      name,
+      path: wavePath(name === 'mix' ? original : stems[name], 32),
+    }))
+  }, [stems, samples, start, end])
   const [track, setTrack] = useState<Track>('mix')
   const [listening, setListening] = useState(false)
   const [error, setError] = useState('')
@@ -225,10 +251,10 @@ export default function AnalyzeAudio({
       )
     }
     if (samples === undefined) return '自动分析支持可解码的音频，最长 20 分钟、最大 60 MB。'
-    if (limit) return '拖动时间轴设置 A、B，选取不超过 30 秒的一段。'
+    if (limit) return '选段太长。点「取后 10 秒」从当前位置开始，或用 A 和 B 截取 30 秒以内的片段。'
     if (!samples) return '正在准备音频…'
     if (reviewing) return '正在预览识别谱。写入或放弃后可重新识别。'
-    if (!stems) return '本机分析 A/B 选段。单把吉他可直接识别，混合录音可先分轨试听。'
+    if (!stems) return '单把吉他可直接识别，多种乐器先分轨。试听识别谱后再决定是否写入。'
     if (track === 'percussion') return '跟着重拍数 1、2、3、4，试着找到小节开头。选其他音轨来识别音高。'
     if (track === 'bass') return '听重拍上的低音，猜一猜和弦根音，再用伴奏核对。低于 6 弦空弦的音会上移八度。'
     if (track === 'backing') return '留意伴奏在哪一拍换和弦，再对照低音轨。分轨可能串音。'
@@ -284,9 +310,9 @@ export default function AnalyzeAudio({
         )}
       </div>
       {busy && <progress aria-label="分析进度" max={100} value={progress || undefined} />}
-      {stems && (
+      {channels && (
         <div className="tr-stems">
-          {(Object.keys(tracks) as Track[]).map((name) => (
+          {channels.map(({ name, path }) => (
             <button
               key={name}
               className="tr-action"
@@ -300,6 +326,9 @@ export default function AnalyzeAudio({
                 <Headphones size={14} />
               )}
               {tracks[name]}
+              <svg aria-hidden width="78" height="24" viewBox="0 0 128 80" preserveAspectRatio="none">
+                <path d={path} stroke="currentColor" strokeWidth="2.7" />
+              </svg>
             </button>
           ))}
         </div>

@@ -94,7 +94,7 @@ export default function Harmony({ model, quarters, active, onSelect, onStop }: P
       : '只写了 ' + melody.attacks + ' 格'
   const scale = key.pitches.map((n) => 48 + n + (n < key.pitches[0] ? 12 : 0))
   const relative = key.chords[key.chords[0].name.endsWith('m') ? 2 : 5]
-  const tones = chord?.notes.map((n) => 48 + n + (n < chord.notes[0] ? 12 : 0))
+  const tones = chord?.notes.map((n) => 48 + n + (n < chord.notes[0] ? 12 : 0)) ?? []
   const degree = chord ? key.chords.indexOf(chord) + 1 : 0
   const diminished = chord?.degree.endsWith('°')
   const quality = diminished ? '减三和弦' : chord?.name.endsWith('m') ? '小三和弦' : '大三和弦'
@@ -250,6 +250,22 @@ export default function Harmony({ model, quarters, active, onSelect, onStop }: P
                   <Volume2 size={16} />
                   试听 {chord.name}
                 </button>
+              </div>
+              <div className="hm-triad">
+                {chord.tones.map((name, i) => (
+                  <button
+                    key={name}
+                    aria-label={'听 ' + chord.name + ' 的' + roles[i] + ' ' + name}
+                    aria-current={chord.notes[i] === note ? 'true' : undefined}
+                    onClick={() => {
+                      onStop()
+                      audio.note(tones[i], undefined, 1.4, 0.82, undefined, 'acoustic')
+                    }}
+                  >
+                    <strong>{name}</strong>
+                    <small>{roles[i]}</small>
+                  </button>
+                ))}
               </div>
               <div className="hm-lab">
                 <div className="tr-head">
