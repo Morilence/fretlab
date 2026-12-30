@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useState, useRef } from 'react'
+import { lazy, Suspense, type CSSProperties, useEffect, useState, useRef } from 'react'
 import {
   CircleHelp,
   Crosshair,
@@ -27,6 +27,8 @@ import {
 import { Modal, PlayIcon, Select } from './ui'
 import './board.css'
 
+const Guitar3D = lazy(() => import('./Guitar3D'))
+
 export type Spot = { s: number; f: number }
 type BoardProps = {
   root: number
@@ -38,9 +40,51 @@ type BoardProps = {
   hidden?: boolean
   targetString?: number
   follow?: boolean
+  overview?: boolean
+  positions?: Spot[]
+  flat?: boolean
+  onUnavailable?: () => void
 }
 
-export function Board({
+export function Board(props: BoardProps) {
+  const { root, mode, active = [], numbered, hidden, frets = 12, positions, overview = false, follow } = props
+  const [unavailable, fallback] = useState(false)
+  if (hidden || unavailable || props.flat) return <FlatBoard {...props} />
+  const markers = strings.flatMap((base, s) =>
+    Array.from({ length: frets + 1 }, (_, f) => {
+      const interval = (base + f - root) % 12
+      const note = names[(base + f) % 12]
+      const included = scales[mode].steps.includes(interval)
+      if (positions ? !positions.some((p) => p.s === s && p.f === f) : !included) return null
+      return {
+        s,
+        f,
+        label: numbered ? degrees[interval] : included && mode !== 13 ? spell(root, interval) : note,
+        root: interval === 0 && !(positions && mode === 13),
+      }
+    }).filter((m) => m !== null)
+  )
+  return (
+    <div className="guitar-viewport">
+      <Suspense fallback={<div className="instrument-loading">正在加载指板…</div>}>
+        <Guitar3D
+          {...{ frets, overview, markers, active, follow }}
+          onPick={(spot) => {
+            touchPractice()
+            props.onPick?.(spot)
+            audio.note(strings[spot.s] + spot.f, undefined, 2, 0.86, spot.s + 1)
+          }}
+          onUnavailable={() => {
+            fallback(true)
+            props.onUnavailable?.()
+          }}
+        />
+      </Suspense>
+    </div>
+  )
+}
+
+function FlatBoard({
   root,
   mode,
   numbered,
@@ -50,6 +94,7 @@ export function Board({
   hidden,
   targetString,
   follow = false,
+  positions,
 }: BoardProps) {
   const [hit, setHit] = useState<Spot>()
   const timer = useRef(0)
@@ -96,11 +141,18 @@ export function Board({
               {ticks.map((f) => {
                 const midi = base + f
                 const diff = (midi - root + 12) % 12
-                const lit = !hidden && scales[mode].steps.includes(diff)
+                const lit =
+                  !hidden &&
+                  (positions
+                    ? positions.some((p) => p.s === s && p.f === f)
+                    : scales[mode].steps.includes(diff))
                 const selected = active?.length
                   ? active.some((p) => p.s === s && p.f === f)
                   : hit?.s === s && hit.f === f
-                const note = lit && mode !== 13 ? spell(root, diff) : names[midi % 12]
+                const note =
+                  lit && mode !== 13 && scales[mode].steps.includes(diff)
+                    ? spell(root, diff)
+                    : names[midi % 12]
                 const text = numbered ? degrees[diff] : note
                 return (
                   <button
@@ -108,7 +160,7 @@ export function Board({
                     className={
                       'cell' +
                       (lit ? ' lit' : '') +
-                      (lit && diff === 0 ? ' root-note' : '') +
+                      (lit && diff === 0 && !(positions && mode === 13) ? ' root-note' : '') +
                       (selected ? ' hit' : '')
                     }
                     aria-label={`${s + 1} 弦 ${f} 品${hidden ? '' : ' ' + note}`}
@@ -183,7 +235,7 @@ const tasks: Record<number, string> = {
   13: '先在 C 大调弹 3、1、2、5，再把根音改为 G，试着用同样的级数弹一遍。',
 }
 
-export default function Lab({ lesson }: { lesson?: number }) {
+export default function Lab({ lesson, challengeOpen = false }: { lesson?: number; challengeOpen?: boolean }) {
   const standalone = lesson === undefined
   const frets = lesson === 3 ? 17 : lesson === 12 ? 15 : 12
   const [root, setRoot] = useSaved('root', standalone ? 9 : lesson === 3 || lesson === 7 ? 7 : 0, standalone)
@@ -191,7 +243,7 @@ export default function Lab({ lesson }: { lesson?: number }) {
   const [numbered, setNumbered] = useSaved('numbered', lesson === 13, standalone)
   const [note, setNote] = useState<Spot>()
   const [expanded, expand] = useState(false)
-  const [hunt, challenge] = useState(false)
+  const [hunt, challenge] = useState(challengeOpen)
   const [help, showHelp] = useState(false)
   const t = useTransport()
   const chord = mode >= 8 && mode < 13
@@ -310,6 +362,7 @@ export default function Lab({ lesson }: { lesson?: number }) {
             {lesson !== undefined && tasks[lesson] && <p className="board-task">{tasks[lesson]}</p>}
             <Board
               follow
+              flat={mode === 13 && !expanded}
               frets={frets}
               root={root}
               mode={mode}

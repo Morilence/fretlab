@@ -14,8 +14,10 @@ import {
 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { audio } from './audio'
+import { Board, type Spot } from './Board'
 import { chapters } from './lessons'
 import { pad, pitch, strings, useSaved, useTransport } from './music'
+import TabScore from './TabScore'
 import { PlayIcon } from './ui'
 import './courses.css'
 
@@ -103,8 +105,13 @@ function Demo({ index }: { index: number }) {
   const [blind, setBlind] = useState(index >= 16 && index < 20)
   const [loop, setLoop] = useSaved('lesson.' + index + '.loop', false)
   const [focus, setFocus] = useState(-1)
+  const [pressed, setPressed] = useState<Spot>()
   const active = t.playing ? t.pos : focus
-  const halves = index === 4 || index === 5 || index === 16
+  // Lesson tempos count slots. The metronome marking in TAB counts quarter notes.
+  const division = index === 4 || index === 5 || index === 16 ? 2 : index === 23 ? 0.5 : 1
+  const fingerings = steps.map((group) => group.map(([s, f]) => ({ s: s - 1, f })))
+  const positions = fingerings.flat()
+  const sounding = pressed ? [pressed] : (fingerings[active] ?? [])
   function pick(i: number, at: number, rate: number) {
     for (const [s, f] of steps[i]) {
       // The syncopation sustains across beat three. The tonal-center example keeps a pedal note.
@@ -115,6 +122,7 @@ function Demo({ index }: { index: number }) {
   }
 
   function play(rate: number, repeat: boolean) {
+    setPressed(undefined)
     setFocus(-1)
     t.start(steps.length, 60 / bpm / rate, (i, at) => pick(i, at, rate), repeat)
   }
@@ -131,46 +139,51 @@ function Demo({ index }: { index: number }) {
         </button>
       </div>
       <p>{caption}</p>
-      <div className="tab-area">
-        <div className="tab-score">
-          <div>
-            {['e', 'B', 'G', 'D', 'A', 'E'].map((n, i) => (
-              <small key={i}>{n}</small>
-            ))}
-          </div>
-          {steps.map((group, i) => (
-            <button
-              className={active === i ? 'is-playing' : ''}
-              onClick={() => {
-                t.stop()
-                setFocus(i)
-                pick(i, audio.now() + 0.035, speed)
-              }}
-              key={i}
-              aria-label={'试听第 ' + (i + 1) + ' 格'}
-            >
-              {strings.map((_, s) => {
-                const fret = group.find((g) => g[0] === s + 1)?.[1]
-                return <span key={s}>{!blind && fret !== undefined && <b>{fret}</b>}</span>
-              })}
-              <small>{halves ? (i % 2 ? '&' : i / 2 + 1) : i + 1}</small>
-            </button>
-          ))}
-        </div>
-        {blind && (
+      <div className="lesson-demo">
+        {blind ? (
           <div className="blind">
             <EyeOff size={19} /> 先用耳朵找一找
           </div>
+        ) : (
+          <>
+            <Board
+              root={0}
+              mode={13}
+              positions={positions}
+              frets={Math.max(8, ...positions.map((p) => p.f))}
+              active={sounding}
+              follow
+              onPick={(spot) => {
+                if (t.playing) t.stop()
+                setPressed(spot)
+                setFocus(fingerings.findIndex((group) => group.some((p) => p.s === spot.s && p.f === spot.f)))
+              }}
+            />
+            <TabScore
+              compact
+              steps={steps}
+              active={active}
+              division={division}
+              bpm={bpm / division}
+              beats={index === 7 ? 3 : 4}
+              onSelect={(i) => {
+                t.stop()
+                setPressed(undefined)
+                setFocus(i)
+                pick(i, audio.now() + 0.035, speed)
+              }}
+            />
+          </>
         )}
       </div>
       <div className="demo-info">
         {blind
           ? '可以反复听，准备好再揭晓'
-          : active >= 0
-            ? steps[active]
-                .map(([s, f]) => s + ' 弦 ' + f + ' 品 ' + pitch(strings[s - 1] + f))
+          : active >= 0 || pressed
+            ? sounding
+                .map(({ s, f }) => s + 1 + ' 弦 ' + f + ' 品 ' + pitch(strings[s] + f))
                 .join('   ·   ') || (index === 5 && active === 4 ? '保持上一拍的和弦' : '本格不拨弦')
-            : '点击谱面任意一列，单独听这一格'}
+            : '点谱面试听并对照指位，或直接拨动上方琴弦'}
       </div>
       <div className="row demo-actions">
         <button className="primary" onClick={() => (t.playing ? t.stop() : play(speed, loop))}>

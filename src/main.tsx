@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft,
@@ -10,6 +11,7 @@ import {
   Clock3,
   Flame,
   Menu,
+  Upload,
   PencilLine,
   Play,
   SlidersHorizontal,
@@ -25,27 +27,29 @@ import { audio } from './audio'
 import { dayKey, pad, read, save, shiftDate, touchPractice, useSaved } from './music'
 import { Modal, Sticker } from './ui'
 import Lab from './Board'
+import Studio from './Studio'
 import cat from './rockcat.webp'
 import { chapters } from './lessons'
 import Courses, { Lesson, lessons, nextLesson } from './Courses'
 import Ear from './Ear'
 import Jam from './Jam'
-import Transcribe from './Transcribe'
 import Tools from './Tools'
+
+const Transcribe = lazy(() => import('./Transcribe'))
 
 const pages = [
   ['home', '练习室'],
-  ['courses', '学习路线'],
-  ['ear', '听音训练'],
-  ['tab', '扒谱台'],
-  ['jam', '即兴伴奏'],
-  ['tools', '练琴工具'],
+  ['courses', '课程'],
+  ['ear', '听音'],
+  ['jam', '即兴'],
+  ['tools', '工具'],
+  ['tab', '自动扒谱'],
 ]
 const shortcuts = [
   ['听音训练', '音程、和弦与旋律', 'ear'],
-  ['扒谱工作台', '慢放、循环与记谱', 'tab'],
+  ['找音挑战', '在指板上找到目标音', 'home?lab=hunt'],
   ['即兴伴奏', '和虚拟乐队合奏', 'jam'],
-  ['节拍器', '找到稳定的律动', 'tools/metro'],
+  ['指板实验室', '探索音阶与级数', 'home?lab=1'],
 ]
 
 function Brand() {
@@ -119,7 +123,7 @@ function Header({ page, profile }: { page: string; profile: () => void }) {
                 toggle(false)
               }}
             >
-              {title}
+              {id === 'tab' && <Upload size={21} />} {title}
             </a>
           ))}
         </nav>
@@ -200,7 +204,7 @@ function useLog() {
       } else if (
         e.target instanceof Element &&
         e.target.closest(
-          '.lesson-body button, .ear-game button, .tr-panel button, .tr-panel input, .tl-layout button, .tl-layout input, .hunt-row button, .chords button, .board-settings select, .theory-strip button'
+          '.studio button, .studio input, .lesson-body button, .ear-game button, .tr-panel button, .tr-panel input, .tl-layout button, .tl-layout input, .hunt-row button, .chords button, .board-settings select, .theory-strip button'
         )
       )
         touch()
@@ -311,59 +315,61 @@ function Home({
   const current = nextLesson(last, completed)
   const item = lessons[current]
   return (
-    <div className="home">
-      <div className="hero-grid">
-        <section className="hero">
-          <img className="cat" src={cat} alt="戴着耳机弹电吉他的黑猫" />
-          <div className="hero-copy">
-            <div className="chapter">
-              <BookOpen size={16} strokeWidth={2.4} />第 {pad(Math.floor(current / 4) + 1)} 章<span />{' '}
-              {chapters[Math.floor(current / 4)].title}
-              <span />第 {current + 1} 课
+    <>
+      <Studio lesson={current} />
+      <div className="home wrap">
+        <div className="hero-grid">
+          <section className="hero">
+            <img className="cat" src={cat} alt="戴着耳机弹电吉他的黑猫" />
+            <div className="hero-copy">
+              <div className="chapter">
+                <BookOpen size={16} strokeWidth={2.4} />第 {pad(Math.floor(current / 4) + 1)} 章<span />{' '}
+                {chapters[Math.floor(current / 4)].title}
+                <span />第 {current + 1} 课
+              </div>
+              <h1 className={item.title.length > 7 ? 'long' : ''}>{item.title}</h1>
+              <p>{item.intro}</p>
+              <div className="row hero-bottom">
+                <a className="hero-cta" href={'#/courses/' + current}>
+                  <Play size={15} fill="currentColor" />
+                  {completed.length === lessons.length
+                    ? '复习课程'
+                    : completed.length || last >= 0
+                      ? '继续学习'
+                      : '开始学习'}
+                </a>
+                <span className="row">
+                  <Clock3 size={16} />
+                  {item.minutes} 分钟
+                </span>
+              </div>
             </div>
-            <h1 className={item.title.length > 7 ? 'long' : ''}>{item.title}</h1>
-            <p>{item.intro}</p>
-            <div className="row hero-bottom">
-              <a className="hero-cta" href={'#/courses/' + current}>
-                <Play size={15} fill="currentColor" />
-                {completed.length === lessons.length
-                  ? '复习课程'
-                  : completed.length || last >= 0
-                    ? '继续学习'
-                    : '开始学习'}
+          </section>
+          <Daily log={log} goal={goal} profile={profile} />
+        </div>
+        <section className="quick">
+          <div className="row spaced">
+            <h2>专项练习</h2>
+            <a className="text-link" href="#/courses">
+              全部课程
+              <ChevronRight size={16} />
+            </a>
+          </div>
+          <div className="quick-grid">
+            {shortcuts.map(([title, sub, page], i) => (
+              <a href={'#/' + page} key={title} className="panel quick-link">
+                <Sticker n={i} />
+                <div>
+                  <h3>{title}</h3>
+                  <p>{sub}</p>
+                </div>
+                <ArrowUpRight size={17} />
               </a>
-              <span className="row">
-                <Clock3 size={16} />
-                {item.minutes} 分钟
-              </span>
-            </div>
+            ))}
           </div>
         </section>
-        <Daily log={log} goal={goal} profile={profile} />
       </div>
-      <Lab />
-      <section className="quick">
-        <div className="row spaced">
-          <h2>专项练习</h2>
-          <a className="text-link" href="#/courses">
-            全部课程
-            <ChevronRight size={16} />
-          </a>
-        </div>
-        <div className="quick-grid">
-          {shortcuts.map(([title, sub, page], i) => (
-            <a href={'#/' + page} key={title} className="panel quick-link">
-              <Sticker n={i} />
-              <div>
-                <h3>{title}</h3>
-                <p>{sub}</p>
-              </div>
-              <ArrowUpRight size={17} />
-            </a>
-          ))}
-        </div>
-      </section>
-    </div>
+    </>
   )
 }
 
@@ -388,13 +394,23 @@ function App() {
   useEffect(() => {
     const change = () => {
       audio.stop()
-      showProfile(false)
-      setRoute(location.hash)
-      window.scrollTo(0, 0)
+      const next = location.hash
+      const render = () => {
+        flushSync(() => {
+          showProfile(false)
+          setRoute(next)
+        })
+        window.scrollTo(0, 0)
+      }
+      if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.startViewTransition(render)
+      } else render()
     }
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
   }, [])
+  const lab = params.get('lab')
+  const studio = page === 'home' && lesson === undefined && !lab
   const index = page === 'courses' && sub && lessons[+sub] ? +sub : -1
   useEffect(() => {
     if (index >= 0) {
@@ -405,7 +421,15 @@ function App() {
   return (
     <>
       <Header page={page} profile={profile} />
-      <main className="wrap" key={route}>
+      <main className={studio ? 'studio-page' : 'wrap'} key={route}>
+        {page === 'home' && lab && lesson === undefined && (
+          <div className="lesson-return">
+            <a href="#/home">
+              <ArrowLeft size={16} />
+              返回练习室
+            </a>
+          </div>
+        )}
         {lesson !== undefined && page !== 'courses' && (
           <div className="lesson-return">
             <a href={'#/courses/' + lesson}>
@@ -416,10 +440,10 @@ function App() {
           </div>
         )}
         {page === 'home' &&
-          (lesson === undefined ? (
+          (studio ? (
             <Home {...{ completed, last, goal, log, profile }} />
           ) : (
-            <Lab lesson={lesson} />
+            <Lab lesson={lesson} challengeOpen={lab === 'hunt'} />
           ))}
         {page === 'courses' &&
           (index < 0 ? (
@@ -432,7 +456,11 @@ function App() {
             />
           ))}
         {page === 'ear' && <Ear lesson={lesson} />}
-        {page === 'tab' && <Transcribe lesson={lesson} />}
+        {page === 'tab' && (
+          <Suspense fallback={<p className="muted">正在加载扒谱台…</p>}>
+            <Transcribe lesson={lesson} />
+          </Suspense>
+        )}
         {page === 'jam' && <Jam lesson={lesson} />}
         {page === 'tools' && (
           <Tools

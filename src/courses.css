@@ -106,7 +106,7 @@
 }
 .lesson-body {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 28px 40px;
   align-items: start;
 }
@@ -178,81 +178,35 @@
   margin-top: 9px;
   color: #aeb2bb;
 }
-.tab-area {
-  position: relative;
-  background: #121315;
-  padding: 14px 14px 32px 8px;
-  border-radius: 13px;
-  margin-top: 16px;
+.lesson-demo {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #131416;
 }
-.tab-score {
-  display: flex;
+.lesson-demo .guitar-viewport {
+  height: 218px;
+  border-radius: 0;
+  background: url('./studio.webp') center / cover;
 }
-.tab-score > div {
-  width: 23px;
+.lesson-demo .ft-score {
+  margin: 8px 0;
 }
-.tab-score > button {
-  flex: 1;
-  position: relative;
-  border-radius: 5px;
-}
-.tab-score > button:hover {
-  background: #252729;
-}
-.tab-score > button.is-playing {
-  background: #bdfa601f;
-}
-.tab-score > button small {
-  height: 20px;
-  position: absolute;
-  top: 100%;
-  width: 100%;
-}
-.tab-score span,
-.tab-score small {
-  display: grid;
-  place-items: center;
-  position: relative;
-  height: 25px;
-  color: #9da1aa;
-  font-size: 12px;
-}
-.tab-score span:before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  height: 1px;
-  width: 100%;
-  background: #595b62;
-}
-.tab-score b {
-  background: var(--purple);
-  color: #171420;
-  z-index: 1;
-  border-radius: 6px;
-  min-width: 21px;
-  padding: 0 2px;
-  line-height: 21px;
-  font-size: 14px;
-}
-.tab-score .is-playing b {
-  background: var(--lime);
-}
-.tab-score .is-playing small,
 .demo .active,
 .checklist .text-link {
   color: var(--lime);
 }
-.blind {
+.lesson-demo .blind {
   display: flex;
   justify-content: center;
   gap: 9px;
   align-items: center;
-  position: absolute;
-  inset: 0;
+  min-height: 166px;
   color: var(--purple);
-  background: #121315dd;
-  border-radius: inherit;
+  background:
+    linear-gradient(#151421bb, #151421d9),
+    url('./studio.webp') center / cover;
 }
 .demo-actions {
   margin-top: 17px;
@@ -459,13 +413,6 @@
   .demo-actions .outline {
     padding: 0 9px;
     gap: 4px;
-  }
-  .tab-area {
-    padding-inline: 5px;
-  }
-  .tab-score b {
-    font-size: 12px;
-    min-width: 18px;
   }
   .demo-actions .seg button {
     font-size: 12px;

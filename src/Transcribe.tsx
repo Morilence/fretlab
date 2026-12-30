@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AudioLines,
+  Guitar,
+  PencilLine,
+  ScanLine,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -23,12 +26,18 @@ import {
 } from 'lucide-react'
 import { audio, stringPCM } from './audio'
 import { lessons } from './Courses'
+import { Board } from './Board'
+import TabScore from './TabScore'
+import AnalyzeAudio, { waveData } from './AnalyzeAudio'
+import Harmony, { useHarmony, type HarmonyPreferences } from './Harmony'
+import { estimateTempo, suggestTab, type Detection } from './recognize'
 import './transcribe.css'
 
 const strings = ['e', 'B', 'G', 'D', 'A', 'E']
 const tuning = [64, 59, 55, 50, 45, 40]
 const draftKey = 'guitar:transcribe:tab-v1'
 type Step = (number | null)[]
+type Reading = { track: string; notes: Detection[]; start: number; end: number }
 type Draft = { steps: Step[]; bpm: number }
 
 function emptyBar(): Step[] {
@@ -83,21 +92,7 @@ function makeExercise(exercise: Exercise) {
   const rate = 44100
   const slot = (rate * 30) / exercise.bpm
   const size = Math.round(slot * exercise.groups.length) * 2
-  const data = new DataView(new ArrayBuffer(44 + size))
-  // Mono, 16-bit PCM. A local WAV uses the same speed and loop controls as imports.
-  data.setUint32(0, 0x52494646) // RIFF
-  data.setUint32(4, 36 + size, true)
-  data.setUint32(8, 0x57415645) // WAVE
-  data.setUint32(12, 0x666d7420) // fmt
-  data.setUint32(16, 16, true)
-  data.setUint16(20, 1, true)
-  data.setUint16(22, 1, true)
-  data.setUint32(24, rate, true)
-  data.setUint32(28, rate * 2, true)
-  data.setUint16(32, 2, true)
-  data.setUint16(34, 16, true)
-  data.setUint32(36, 0x64617461) // data
-  data.setUint32(40, size, true)
+  const data = waveData(size, rate)
   const notes = new Map<string, Float32Array>()
   exercise.groups.forEach((group, i) => {
     if (!group.length) return
@@ -225,6 +220,19 @@ function readDraft(key: string, exercise?: Exercise) {
       )
     ) {
       const steps: Step[] = draft.steps
+      const saved = draft.harmony
+      const harmony: HarmonyPreferences | undefined =
+        saved &&
+        typeof saved.enabled === 'boolean' &&
+        Number.isInteger(saved.tonality) &&
+        saved.tonality >= -1 &&
+        saved.tonality < 24 &&
+        saved.pins &&
+        typeof saved.pins === 'object' &&
+        !Array.isArray(saved.pins) &&
+        Object.values(saved.pins).every((name) => typeof name === 'string')
+          ? saved
+          : undefined
       const cursor =
         Number.isInteger(draft.cursor) && draft.cursor >= 0 && draft.cursor < steps.length
           ? Number(draft.cursor)
@@ -234,6 +242,7 @@ function readDraft(key: string, exercise?: Exercise) {
       return {
         steps,
         bpm: Number(draft.bpm),
+        harmony,
         cursor,
         row,
         advance: draft.advance !== false,
@@ -246,6 +255,7 @@ function readDraft(key: string, exercise?: Exercise) {
   return {
     steps: exercise?.groups.map(() => strings.map(() => null)) ?? emptyBar(),
     bpm: exercise?.bpm ?? 80,
+    harmony: undefined,
     cursor: 0,
     row: exercise ? exercise.groups[0][0][0] - 1 : 0,
     advance: !exercise?.groups.some((g) => g.length > 1),
@@ -253,13 +263,23 @@ function readDraft(key: string, exercise?: Exercise) {
   }
 }
 
-function downloadTab({ steps, bpm }: Draft) {
+function downloadTab({ steps, bpm }: Draft, chords?: string[]) {
   const rows = [`Standard tuning (E A D G B e)  |  4/4  |  ${bpm} BPM  |  1 slot = 1/8 note`, '']
+  if (chords) rows.push('Suggested accompaniment above each bar', '')
   for (let index = 0; index < steps.length; index += 16) {
     const chunk = steps.slice(index, index + 16)
     const bar = chunk
       .map((_, i) => (i % 2 ? ' &  ' : ` ${(i % 8) / 2 + 1}  `) + (i % 8 === 7 ? ' ' : ''))
       .join('')
+    if (chords)
+      rows.push(
+        '  ' +
+          chords
+            .slice(index / 8, index / 8 + 2)
+            .map((c) => c.padEnd(33))
+            .join('')
+            .trimEnd()
+      )
     rows.push('  ' + bar)
     strings.forEach((label, s) => {
       rows.push(
@@ -290,12 +310,12 @@ export default function Transcribe({ lesson }: { lesson?: number }) {
         <p>
           {practicing
             ? exercise.hint
-            : '从两三秒的短句开始。先哼出旋律，再用吉他找到第一个音，一格一格把它记下来。'}
+            : '导入录音或试试练习音频，选一小段自动扒谱。跟着 3D 指板听，再把细节改成自己的弹法。'}
         </p>
       </header>
       {/* Keep the imported track, A/B markers and undo history when trying the exercise. */}
       <div className="tr-session" hidden={practicing}>
-        <Session course={exercise !== basic} switchMode={() => setPracticing(true)} />
+        <Session visible={!practicing} course={exercise !== basic} switchMode={() => setPracticing(true)} />
       </div>
       {practicing && (
         <Session exercise={exercise} course={exercise !== basic} switchMode={() => setPracticing(false)} />
@@ -305,10 +325,12 @@ export default function Transcribe({ lesson }: { lesson?: number }) {
 }
 
 function Session({
+  visible = true,
   exercise,
   course,
   switchMode,
 }: {
+  visible?: boolean
   exercise?: Exercise
   course: boolean
   switchMode: () => void
@@ -317,9 +339,31 @@ function Session({
   const stride = exercise?.stride ?? 1
   const key = exercise ? draftKey + '-' + (exercise.lesson ?? 'basic') : draftKey
   const player = useRef<HTMLAudioElement>(null)
+  const solo = useRef<HTMLAudioElement>(null)
   const [shortcut, setShortcut] = useState<HTMLDivElement | null>(null)
   const [initial] = useState(() => readDraft(key, exercise))
-  const [{ steps, bpm }, setDraft] = useState<Draft>(initial)
+  const [draft, setDraft] = useState<Draft>(initial)
+  const [reading, setReading] = useState<(Reading & { bpm: number; prior: HarmonyPreferences }) | null>(null)
+  const [reviewPos, setReviewPos] = useState(0)
+  const [performing, setPerforming] = useState(false)
+  const [record, setRecord] = useState(false)
+  const [overwrite, setOverwrite] = useState(false)
+  const studio = useRef<HTMLElement>(null)
+  const proposal = useMemo(
+    () =>
+      reading &&
+      suggestTab(
+        reading.notes,
+        reading.bpm,
+        exercise ? (exercise.groups.length * 30) / reading.bpm : reading.end - reading.start,
+        exercise ? reading.start : 0
+      ),
+    [reading, exercise]
+  )
+  const steps = proposal?.steps ?? draft.steps
+  const bpm = reading?.bpm ?? draft.bpm
+  const reviewing = !!reading
+  const playView = reviewing || performing
   const [saved, setSaved] = useState(true)
   const [cursor, setCursor] = useState(initial.cursor)
   const [row, setRow] = useState(initial.row)
@@ -327,25 +371,53 @@ function Session({
   const [atEnd, setAtEnd] = useState(initial.atEnd)
   const [loopBar, setLoopBar] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
-  const [history, setHistory] = useState<{ steps: Step[]; cursor: number; row: number; atEnd: boolean }[]>([])
+  const [history, setHistory] = useState<
+    (Draft & { cursor: number; row: number; atEnd: boolean; harmony: HarmonyPreferences })[]
+  >([])
   const [playing, setPlaying] = useState<number | null>(null)
   const animation = useRef(0)
-  const current = playing ?? cursor
+  const current = playing ?? (reviewing ? Math.min(reviewPos, steps.length - 1) : cursor)
   const bar = Math.floor(current / 8)
   const first = bar * 8
   const measure = steps.slice(first, first + 8)
   const hasNotes = steps.some((step) => step.some((note) => note !== null))
   const hasSound = loopBar ? measure.some((step) => step.some((note) => note !== null)) : hasNotes
-  const dirty = (!practicing && steps.length > 8) || hasNotes
+  const dirty =
+    (!practicing && draft.steps.length > 8) || draft.steps.some((step) => step.some((f) => f !== null))
+  const page = Math.floor(current / 16) * 16
+  const tab = useMemo(
+    () => steps.map((step) => step.flatMap((f, s) => (f === null ? [] : [[s + 1, f]]))),
+    [steps]
+  )
+  const harmony = useHarmony(tab, 2, 4, initial.harmony)
+  const preferences = reading?.prior ?? harmony.preferences
+  const score = useMemo(() => tab.slice(page, page + 16), [tab, page])
+  const chords = useMemo(
+    () => (harmony.enabled ? harmony.chords.slice(page / 8, page / 8 + 2) : undefined),
+    [harmony.enabled, harmony.chords, page]
+  )
+  const positions = score.flat().map(([s, f]) => ({ s: s - 1, f }))
+  const frets = record ? 24 : Math.max(12, ...positions.map((p) => p.f))
 
   useEffect(() => {
     try {
-      localStorage.setItem(key, JSON.stringify({ steps, bpm, cursor, row, advance, atEnd }))
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          steps: draft.steps,
+          bpm: draft.bpm,
+          cursor,
+          row,
+          advance,
+          atEnd,
+          harmony: preferences,
+        })
+      )
       setSaved(true)
     } catch {
       setSaved(false)
     }
-  }, [steps, bpm, cursor, row, advance, atEnd, key])
+  }, [draft, cursor, row, advance, atEnd, key, preferences])
 
   useEffect(
     () => () => {
@@ -366,6 +438,7 @@ function Session({
       stopTab()
       return
     }
+    solo.current?.pause()
     player.current?.pause()
     audio.unlock()
     audio.stop()
@@ -384,6 +457,18 @@ function Session({
       // Queue the next pluck on the audio clock so frame timing doesn't set the tempo.
       next = Math.max(next, index)
       while (next * length <= elapsed + 0.12 && (loopBar || next < sequence.length)) {
+        if (harmony.enabled && next % 8 === 0) {
+          const voicing = harmony.voicings[loopBar ? bar : next / 8] ?? []
+          voicing.forEach(([s, f], i) =>
+            audio.note(
+              tuning[s - 1] + f,
+              start + next * length + i * 0.022,
+              length * 6.5,
+              0.42 / Math.sqrt(voicing.length),
+              s
+            )
+          )
+        }
         const chord = sequence[next % sequence.length]
         const gain = 0.84 / Math.sqrt(Math.max(1, chord.filter((f) => f !== null).length))
         chord.forEach((fret, s) => {
@@ -403,27 +488,68 @@ function Session({
     tick()
   }
 
-  function edit(next: Step[], position: number, end = false) {
+  function review(result: Reading | null, apply = false) {
     stopTab()
     setConfirmClear(false)
-    setHistory((previous) => [...previous.slice(-29), { steps, cursor, row, atEnd }])
-    setDraft({ steps: next, bpm })
+    setOverwrite(false)
+    setRecord(false)
+    if (!result) {
+      if (reading && !apply) harmony.restore(reading.prior)
+      setReading(null)
+      return
+    }
+    setLoopBar(false)
+    harmony.reset()
+    player.current?.pause()
+    setReviewPos(exercise ? Math.floor((result.start * exercise.bpm) / 30) : 0)
+    setReading({
+      ...result,
+      prior: preferences,
+      bpm: exercise?.bpm ?? estimateTempo(result.notes, draft.bpm),
+    })
+    requestAnimationFrame(() => studio.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+  }
+
+  function select(position: number, hear = false) {
+    stopTab()
+    if (reviewing) setReviewPos(position)
+    else {
+      setCursor(position)
+      setAtEnd(false)
+    }
+    if (hear) {
+      solo.current?.pause()
+      player.current?.pause()
+      audio.unlock()
+      steps[position].forEach((f, s) => {
+        if (f !== null) audio.note(tuning[s] + f, undefined, 0.8, 0.6, s + 1)
+      })
+    }
+  }
+
+  function edit(next: Step[], position: number, end = false, tempo = bpm) {
+    stopTab()
+    setConfirmClear(false)
+    setHistory((previous) => [...previous.slice(-29), { ...draft, cursor, row, atEnd, harmony: preferences }])
+    setDraft({ steps: next, bpm: tempo })
     setCursor(position)
     setAtEnd(end)
   }
 
-  function chooseFret(fret: number | null) {
+  function chooseFret(fret: number | null, pickedString?: number) {
+    const stringIndex = pickedString ?? row
     const move = advance && fret !== null
     const append = atEnd && move && !practicing
     const next = append ? [...steps, ...emptyBar()] : steps.slice()
     const index = append ? steps.length : cursor
     next[index] = next[index].slice()
-    next[index][row] = fret
+    next[index][stringIndex] = fret
+    setRow(stringIndex)
     const end = move && index + stride >= next.length
     edit(next, move && !end ? index + stride : index, end)
-    if (fret !== null) {
+    if (fret !== null && pickedString === undefined) {
       audio.unlock()
-      audio.note(tuning[row] + fret, undefined, undefined, undefined, row + 1)
+      audio.note(tuning[stringIndex] + fret, undefined, undefined, undefined, stringIndex + 1)
     }
   }
 
@@ -432,7 +558,8 @@ function Session({
     if (!last) return
     stopTab()
     setHistory(history.slice(0, -1))
-    setDraft({ steps: last.steps, bpm })
+    setDraft({ steps: last.steps, bpm: last.bpm })
+    harmony.restore(last.harmony)
     setCursor(last.cursor)
     setRow(last.row)
     setAtEnd(last.atEnd && advance)
@@ -442,20 +569,37 @@ function Session({
   return (
     <>
       <SourcePlayer
+        visible={visible}
         player={player}
+        solo={solo}
         stopTab={stopTab}
         exercise={exercise}
         course={course}
         switchMode={switchMode}
         shortcut={shortcut}
+        onRead={review}
+        reviewing={reviewing}
       />
-      <section className="tr-panel">
+      <section className="tr-panel tr-editor" ref={studio}>
         <div className="tr-head">
           <h2>
-            <span>02</span> {practicing ? '听写练习谱' : '六线谱草稿'}
+            {reviewing ? (
+              <>
+                <ScanLine size={20} />
+                识别预览
+              </>
+            ) : (
+              <>
+                <span>02</span> {practicing ? '听写练习谱' : '六线谱草稿'}
+              </>
+            )}
           </h2>
           <div className="tr-group">
-            {practicing ? (
+            {proposal ? (
+              <span className="tr-status">
+                {reading?.track} · 识别到 {proposal.count} 个可弹音 · 尚未写入
+              </span>
+            ) : practicing ? (
               <span className="tr-status">
                 {saved ? '练习谱单独保存，不影响个人草稿' : '无法自动保存，请导出备份'}
               </span>
@@ -470,7 +614,29 @@ function Session({
                 )}
               </span>
             )}
-            <button className="tr-action" disabled={!hasNotes} onClick={() => downloadTab({ steps, bpm })}>
+            {!reviewing && (
+              <div className="tr-speed">
+                <button
+                  aria-pressed={!performing}
+                  onClick={() => {
+                    setPerforming(false)
+                    setRecord(false)
+                  }}
+                >
+                  <PencilLine size={14} />
+                  编辑
+                </button>
+                <button aria-pressed={performing} onClick={() => setPerforming(true)}>
+                  <Guitar size={15} />
+                  演奏
+                </button>
+              </div>
+            )}
+            <button
+              className="tr-action"
+              disabled={!hasNotes}
+              onClick={() => downloadTab({ steps, bpm }, harmony.enabled ? harmony.chords : undefined)}
+            >
               <Download size={16} /> 导出 TAB
             </button>
           </div>
@@ -486,7 +652,7 @@ function Session({
               {playing === null ? (
                 <>
                   <Play size={15} fill="currentColor" />
-                  {loopBar ? '试听本节' : steps.length > 8 ? '试听整谱' : '试听'}
+                  {loopBar ? '试听本节' : reviewing ? '试听识别谱' : steps.length > 8 ? '试听整谱' : '试听'}
                 </>
               ) : (
                 <>
@@ -505,35 +671,131 @@ function Session({
             </button>
             <div className="tr-bpm">
               <button
-                disabled={playing !== null || bpm === 40}
-                onClick={() => setDraft({ steps, bpm: Math.max(40, bpm - (exercise ? 1 : 5)) })}
+                disabled={playing !== null || bpm === 40 || (reviewing && practicing)}
+                onClick={() =>
+                  reading
+                    ? setReading({ ...reading, bpm: bpm - 1 })
+                    : setDraft({ steps, bpm: Math.max(40, bpm - (exercise ? 1 : 5)) })
+                }
                 aria-label="降低速度"
               >
                 <Minus size={15} />
               </button>
-              <span>{bpm} BPM</span>
+              <span>
+                {reading && !exercise ? (
+                  <>
+                    <input
+                      key={bpm}
+                      aria-label="识别速度"
+                      type="number"
+                      min={40}
+                      max={200}
+                      defaultValue={bpm}
+                      disabled={playing !== null}
+                      onBlur={(e) => {
+                        const next = e.currentTarget.valueAsNumber
+                        if (Number.isInteger(next) && next >= 40 && next <= 200)
+                          setReading({ ...reading, bpm: next })
+                        else e.currentTarget.value = String(bpm)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur()
+                      }}
+                    />{' '}
+                    BPM
+                  </>
+                ) : (
+                  bpm + ' BPM'
+                )}
+              </span>
               <button
-                disabled={playing !== null || bpm === 200}
-                onClick={() => setDraft({ steps, bpm: Math.min(200, bpm + (exercise ? 1 : 5)) })}
+                disabled={playing !== null || bpm === 200 || (reviewing && practicing)}
+                onClick={() =>
+                  reading
+                    ? setReading({ ...reading, bpm: bpm + 1 })
+                    : setDraft({ steps, bpm: Math.min(200, bpm + (exercise ? 1 : 5)) })
+                }
                 aria-label="提高速度"
               >
                 <Plus size={15} />
               </button>
             </div>
           </div>
-          <div className="tr-group">
-            <button className="tr-action" onClick={undo} disabled={!history.length || playing !== null}>
-              <Undo2 size={15} /> 撤销
-            </button>
-            <button
-              className="tr-action"
-              disabled={!dirty || playing !== null}
-              onClick={() => setConfirmClear(!confirmClear)}
-            >
-              <Trash2 size={15} /> 清空
-            </button>
-          </div>
+          {reviewing ? (
+            <div className="tr-group">
+              <button className="tr-action" onClick={() => review(null)}>
+                放弃预览
+              </button>
+              {dirty && !practicing && reading && (
+                <button
+                  className="tr-action"
+                  disabled={!hasNotes}
+                  title="从下一小节接入，按原草稿速度重新分格，保留原伴奏设置"
+                  onClick={() => {
+                    const extra = suggestTab(reading.notes, draft.bpm, reading.end - reading.start)
+                    edit([...draft.steps, ...extra.steps], draft.steps.length, false, draft.bpm)
+                    setPerforming(true)
+                    review(null)
+                  }}
+                >
+                  <Plus size={16} />
+                  追加到草稿 · {draft.bpm} BPM
+                </button>
+              )}
+              <button
+                className="tr-action tr-primary"
+                disabled={!hasNotes}
+                onClick={() => {
+                  if (dirty && !overwrite) {
+                    setOverwrite(true)
+                    return
+                  }
+                  edit(steps, 0)
+                  setRow(
+                    Math.max(
+                      0,
+                      steps.find((step) => step.some((f) => f !== null))?.findIndex((f) => f !== null) ?? 0
+                    )
+                  )
+                  setPerforming(true)
+                  review(null, true)
+                }}
+              >
+                <Check size={16} />
+                {overwrite ? '确认替换' : practicing ? '写入练习谱' : dirty ? '替换草稿' : '写入草稿'}
+              </button>
+            </div>
+          ) : (
+            <div className="tr-group">
+              <button className="tr-action" onClick={undo} disabled={!history.length || playing !== null}>
+                <Undo2 size={15} /> 撤销
+              </button>
+              <button
+                className="tr-action"
+                disabled={!dirty || playing !== null}
+                onClick={() => setConfirmClear(!confirmClear)}
+              >
+                <Trash2 size={15} /> 清空
+              </button>
+            </div>
+          )}
         </div>
+        {proposal && (
+          <div className="tr-notice">
+            {overwrite ? (
+              <span className="tr-warning">
+                将替换当前{practicing ? '练习谱' : '草稿'}的全部小节，可用「撤销」找回上一版。
+              </span>
+            ) : (
+              <span>
+                {practicing
+                  ? '按本课原速对齐，选区外留空。'
+                  : '按八分音符对齐。可改上方 BPM 重新分格。弦位为建议指法，滑音和混响处请手动核对。'}
+                {proposal.omitted > 0 && '有 ' + proposal.omitted + ' 个音因重叠、指距或时间边界未写入。'}
+              </span>
+            )}
+          </div>
+        )}
         {confirmClear && (
           <div className="tr-confirm">
             <span>确定清空全部小节？可先导出一份备份。</span>
@@ -544,6 +806,7 @@ function Session({
               <button
                 className="tr-action tr-danger"
                 onClick={() => {
+                  harmony.reset()
                   edit(exercise?.groups.map(() => strings.map(() => null)) ?? emptyBar(), 0)
                   setRow(exercise ? exercise.groups[0][0][0] - 1 : 0)
                 }}
@@ -553,132 +816,195 @@ function Session({
             </div>
           </div>
         )}
-        <div className="tr-workspace">
-          <div className="tr-sheet">
+        {playView ? (
+          <div className="tr-performance">
             <div className="tr-head">
               <div className="tr-pager">
-                <button
-                  aria-label="上一小节"
-                  disabled={bar === 0 || playing !== null}
-                  onClick={() => {
-                    setCursor(first - 8)
-                    setAtEnd(false)
-                  }}
-                >
+                <button aria-label="上一小节" disabled={bar === 0} onClick={() => select(first - 8)}>
                   <ChevronLeft size={18} />
                 </button>
-                <span>
-                  第 {bar + 1} / {steps.length / 8} 小节
-                </span>
+                第 {bar + 1} / {steps.length / 8} 小节 · 第 {(current % 8) + 1} 格
                 <button
                   aria-label="下一小节"
-                  disabled={first + 8 >= steps.length || playing !== null}
-                  onClick={() => {
-                    setCursor(first + 8)
-                    setAtEnd(false)
-                  }}
+                  disabled={first + 8 >= steps.length}
+                  onClick={() => select(first + 8)}
                 >
                   <ChevronRight size={18} />
                 </button>
               </div>
-              {practicing ? (
-                <span className="tr-status">每格半拍</span>
-              ) : (
-                <button
-                  className="tr-add"
-                  onClick={() => edit([...steps, ...emptyBar()], steps.length)}
-                  disabled={playing !== null}
-                >
-                  <Plus size={15} /> 加一小节
-                </button>
+              {!reviewing && (
+                <div className="tr-group">
+                  <button className="tr-switch" aria-pressed={record} onClick={() => setRecord(!record)}>
+                    点琴弦记谱
+                    <i />
+                  </button>
+                  <button
+                    className="tr-switch"
+                    aria-pressed={advance}
+                    onClick={() => {
+                      setAdvance(!advance)
+                      setAtEnd(false)
+                    }}
+                  >
+                    {stride === 2 ? '自动移一拍' : '自动移格'}
+                    <i />
+                  </button>
+                </div>
               )}
             </div>
-            <div className="tr-tab">
-              <div className="tr-labels">
-                <span>4/4</span>
-                {strings.map((s, i) => (
-                  <span key={s}>
-                    {i + 1} <b>{s}</b>
-                  </span>
-                ))}
-              </div>
-              {measure.map((step, i) => (
-                <div key={i} className={current === first + i ? 'tr-column tr-selected' : 'tr-column'}>
-                  <span>{i % 2 ? '&' : i / 2 + 1}</span>
-                  {step.map((fret, s) => (
-                    <button
-                      key={s}
-                      aria-label={`${s + 1} 弦第 ${i + 1} 格，${fret === null ? '空白' : `${fret} 品`}`}
-                      aria-pressed={playing === null && current === first + i && row === s}
-                      className={fret === null ? '' : 'tr-filled'}
-                      style={{ '--tr-size': (s + 3) / 3 + 'px' } as React.CSSProperties}
-                      onClick={() => {
-                        stopTab()
-                        setAtEnd(false)
-                        setCursor(first + i)
-                        setRow(s)
-                        if (fret !== null) {
-                          audio.unlock()
-                          audio.note(tuning[s] + fret, undefined, undefined, undefined, s + 1)
-                        }
-                      }}
-                    >
-                      <span>
-                        {fret ?? (current === first + i && row === s && playing === null ? '+' : '')}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
+            <Board
+              root={0}
+              mode={13}
+              frets={frets}
+              positions={positions}
+              active={tab[current].map(([s, f]) => ({
+                s: s - 1,
+                f,
+              }))}
+              follow
+              onPick={({ s, f }) => {
+                if (record && !reviewing && !(practicing && atEnd)) chooseFret(f, s)
+              }}
+            />
+            <TabScore
+              compact
+              steps={score}
+              barOffset={page / 8}
+              chords={chords}
+              bpm={bpm}
+              active={current - page}
+              onSelect={(i) => select(page + i, true)}
+            />
             <div ref={setShortcut} className="tr-shortcuts" />
           </div>
-          <div className="tr-keypad">
-            <div className="tr-head">
-              <strong>
-                {row + 1} 弦 · {atEnd && !practicing ? '下节第 1 格' : '第 ' + ((cursor % 8) + 1) + ' 格'}
-              </strong>
+        ) : (
+          <div className="tr-workspace">
+            <div className="tr-sheet">
+              <div className="tr-head">
+                <div className="tr-pager">
+                  <button
+                    aria-label="上一小节"
+                    disabled={bar === 0 || playing !== null}
+                    onClick={() => {
+                      setCursor(first - 8)
+                      setAtEnd(false)
+                    }}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <span>
+                    第 {bar + 1} / {steps.length / 8} 小节
+                  </span>
+                  <button
+                    aria-label="下一小节"
+                    disabled={first + 8 >= steps.length || playing !== null}
+                    onClick={() => {
+                      setCursor(first + 8)
+                      setAtEnd(false)
+                    }}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+                {practicing ? (
+                  <span className="tr-status">每格半拍</span>
+                ) : (
+                  <button
+                    className="tr-add"
+                    onClick={() => edit([...steps, ...emptyBar()], steps.length)}
+                    disabled={playing !== null}
+                  >
+                    <Plus size={15} /> 加一小节
+                  </button>
+                )}
+              </div>
+              <div className="tr-tab">
+                <div className="tr-labels">
+                  <span>4/4</span>
+                  {strings.map((s, i) => (
+                    <span key={s}>
+                      {i + 1} <b>{s}</b>
+                    </span>
+                  ))}
+                </div>
+                {measure.map((step, i) => (
+                  <div key={i} className={current === first + i ? 'tr-column tr-selected' : 'tr-column'}>
+                    <span>{i % 2 ? '&' : i / 2 + 1}</span>
+                    {step.map((fret, s) => (
+                      <button
+                        key={s}
+                        aria-label={`${s + 1} 弦第 ${i + 1} 格，${fret === null ? '空白' : `${fret} 品`}`}
+                        aria-pressed={playing === null && current === first + i && row === s}
+                        className={fret === null ? '' : 'tr-filled'}
+                        style={{ '--tr-size': (s + 3) / 3 + 'px' } as React.CSSProperties}
+                        onClick={() => {
+                          stopTab()
+                          setAtEnd(false)
+                          setCursor(first + i)
+                          setRow(s)
+                          if (fret !== null) {
+                            audio.unlock()
+                            audio.note(tuning[s] + fret, undefined, undefined, undefined, s + 1)
+                          }
+                        }}
+                      >
+                        <span>
+                          {fret ?? (current === first + i && row === s && playing === null ? '+' : '')}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+              <div ref={setShortcut} className="tr-shortcuts" />
+            </div>
+            <div className="tr-keypad">
+              <div className="tr-head">
+                <strong>
+                  {row + 1} 弦 · {atEnd && !practicing ? '下节第 1 格' : '第 ' + ((cursor % 8) + 1) + ' 格'}
+                </strong>
+                <button
+                  aria-pressed={advance}
+                  className="tr-switch"
+                  onClick={() => {
+                    setAdvance(!advance)
+                    setAtEnd(false)
+                  }}
+                >
+                  {stride === 2 ? '自动移一拍' : '自动移格'}
+                  <i />
+                </button>
+              </div>
+              <div className="tr-keys" aria-label="选择品号">
+                {Array.from({ length: 25 }, (_, fret) => (
+                  <button
+                    key={fret}
+                    aria-pressed={!atEnd && steps[cursor][row] === fret}
+                    disabled={playing !== null || (practicing && atEnd)}
+                    onClick={() => chooseFret(fret)}
+                  >
+                    {fret}
+                  </button>
+                ))}
+              </div>
               <button
-                aria-pressed={advance}
-                className="tr-switch"
-                onClick={() => {
-                  setAdvance(!advance)
-                  setAtEnd(false)
-                }}
+                className="tr-action tr-erase"
+                onClick={() => chooseFret(null)}
+                disabled={steps[cursor][row] === null || playing !== null}
               >
-                {stride === 2 ? '自动移一拍' : '自动移格'}
-                <i />
+                <Delete size={16} /> {atEnd ? '擦除末格音' : '擦除选中音'}
               </button>
             </div>
-            <div className="tr-keys" aria-label="选择品号">
-              {Array.from({ length: 25 }, (_, fret) => (
-                <button
-                  key={fret}
-                  aria-pressed={!atEnd && steps[cursor][row] === fret}
-                  disabled={playing !== null || (practicing && atEnd)}
-                  onClick={() => chooseFret(fret)}
-                >
-                  {fret}
-                </button>
-              ))}
-            </div>
-            <button
-              className="tr-action tr-erase"
-              onClick={() => chooseFret(null)}
-              disabled={steps[cursor][row] === null || playing !== null}
-            >
-              <Delete size={16} /> {atEnd ? '擦除末格音' : '擦除选中音'}
-            </button>
           </div>
-        </div>
-        {atEnd && (
+        )}
+        {atEnd && !reviewing && (
           <p className="tr-next">
             {practicing
               ? '已到练习末尾。点选谱面可修改，或在下方核对。'
               : '再输入品号将新建下一小节。点选谱面可修改原格。'}
           </p>
         )}
-        {practicing && (
+        {practicing && !reviewing && (
           <CheckExercise
             steps={steps}
             exercise={exercise}
@@ -691,15 +1017,32 @@ function Session({
                   f !== null && !exercise.groups[i].some(([string, fret]) => string === s + 1 && f === fret)
               )
               setRow(line >= 0 ? line : exercise.groups[i].find(([s]) => steps[i][s - 1] === null)![0] - 1)
-              shortcut?.closest('.tr-sheet')?.scrollIntoView({ block: 'center' })
+              setPerforming(false)
+              setRecord(false)
+              requestAnimationFrame(() =>
+                studio.current?.querySelector('.tr-sheet')?.scrollIntoView({ block: 'center' })
+              )
             }}
           />
         )}
         <p className="tr-hint">
-          先点谱上的弦和位置，再选品号。最上面是 1 弦，0
-          代表空弦。每格半拍，整列留空表示没有新的拨弦，同列多个音会一起响。
+          {playView
+            ? reviewing
+              ? '点谱面比较音高，听到不合适的音，可在写入后切换到编辑视图修改。'
+              : '点谱面选位置，点指板试听。开启「点琴弦记谱」后，弹出的音会写入当前格。'
+            : '先点谱上的弦和位置，再选品号。最上面是 1 弦，0 代表空弦。每格半拍，整列留空表示没有新的拨弦，同列多个音会一起响。'}
         </p>
       </section>
+      <Harmony
+        model={harmony}
+        active={current}
+        onSelect={(i) => select(i)}
+        onStop={() => {
+          stopTab()
+          player.current?.pause()
+          solo.current?.pause()
+        }}
+      />
     </>
   )
 }
@@ -711,9 +1054,15 @@ function timestamp(seconds: number) {
 
 async function waveform(file: File) {
   // Keep playback independent of waveform decoding for long files and unsupported codecs.
-  const decoder = new OfflineAudioContext(1, 1, 16000)
+  const decoder = new OfflineAudioContext(1, 1, 22050)
   const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
   const samples = buffer.getChannelData(0)
+  for (let i = 1; i < buffer.numberOfChannels; i++) {
+    const channel = buffer.getChannelData(i)
+    for (let j = 0; j < samples.length; j++) samples[j] += channel[j]
+  }
+  if (buffer.numberOfChannels > 1)
+    for (let j = 0; j < samples.length; j++) samples[j] /= buffer.numberOfChannels
   const peaks = Array.from({ length: 260 }, (_, i) => {
     const end = ((i + 1) * samples.length) / 260
     let peak = 0
@@ -723,34 +1072,45 @@ async function waveform(file: File) {
     return peak
   })
   const max = Math.max(0.01, ...peaks)
-  return peaks
+  const path = peaks
     .map((peak, i) => {
       const h = Math.round((peak / max) * 35) + 1
       return `M${i * 4 + 2} ${40 - h}v${2 * h}`
     })
     .join('')
+  return { samples, path }
 }
 
 function SourcePlayer({
+  visible,
   player,
+  solo,
   stopTab,
   exercise,
   course,
   switchMode,
   shortcut,
+  reviewing,
+  onRead,
 }: {
+  visible: boolean
   player: RefObject<HTMLAudioElement | null>
+  solo: RefObject<HTMLAudioElement | null>
   stopTab: () => void
   exercise?: Exercise
   course: boolean
   switchMode: () => void
   shortcut: HTMLDivElement | null
+  reviewing: boolean
+  onRead: (reading: Reading | null) => void
 }) {
   const practicing = !!exercise
   const picker = useRef<HTMLInputElement>(null)
+  const onePass = useRef(false)
   const [file, setFile] = useState<File | null>(() => (exercise ? makeExercise(exercise) : null))
   const [drag, setDrag] = useState(false)
   const [wave, setWave] = useState('')
+  const [samples, setSamples] = useState<Float32Array | null | undefined>(null)
   const [duration, setDuration] = useState(0)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -777,11 +1137,16 @@ function SourcePlayer({
       setEnd(track.duration)
       if (file.size <= 60 * 1024 * 1024 && track.duration <= 1200) {
         waveform(file)
-          .then((path) => {
-            if (active) setWave(path)
+          .then(({ path, samples }) => {
+            if (active) {
+              setWave(path)
+              setSamples(samples)
+            }
           })
-          .catch(() => {})
-      }
+          .catch(() => {
+            if (active) setSamples(undefined)
+          })
+      } else setSamples(undefined)
     }
     track.onerror = () => {
       setError('这份音频无法播放，请换一份 MP3 或 WAV 文件。')
@@ -809,6 +1174,11 @@ function SourcePlayer({
     function refresh() {
       if (!track) return
       if (loop && track.currentTime >= end) track.currentTime = start
+      else if (onePass.current && track.currentTime >= end) {
+        track.pause()
+        track.currentTime = end
+        onePass.current = false
+      }
       setTime(track.currentTime)
       id = requestAnimationFrame(refresh)
     }
@@ -825,6 +1195,8 @@ function SourcePlayer({
     stopTab()
     player.current?.pause()
     setPlaying(false)
+    onRead(null)
+    setSamples(null)
     setWave('')
     setError('')
     setTime(0)
@@ -838,6 +1210,7 @@ function SourcePlayer({
 
   function seek(value: number) {
     if (!player.current) return
+    onePass.current = false
     player.current.currentTime = value
     const left = value < start || value > end
     if (loop && left) setLoop(false)
@@ -850,7 +1223,9 @@ function SourcePlayer({
     const track = player.current
     if (!track) return
     stopTab()
+    solo.current?.pause()
     if (fromA || track.ended || (loop && (track.currentTime < start || track.currentTime >= end))) seek(start)
+    onePass.current = fromA && !loop
     track.play().catch((err) => {
       if (err.name !== 'AbortError') setError('播放失败，请重新选择音频。')
     })
@@ -864,6 +1239,7 @@ function SourcePlayer({
     }
     setError('')
     setOutside(false)
+    if (reviewing) onRead(null)
     if (a) setStart(point)
     else {
       setEnd(point)
@@ -911,7 +1287,7 @@ function SourcePlayer({
       />
       <div className="tr-head">
         <h2>
-          <span>01</span> {practicing ? '练习音频' : '原曲慢放'}
+          <span>01</span> {practicing ? '练习音频' : '本地音频'}
         </h2>
         <div className="tr-group">
           {!practicing &&
@@ -927,6 +1303,7 @@ function SourcePlayer({
             onClick={() => {
               stopTab()
               player.current?.pause()
+              solo.current?.pause()
               switchMode()
             }}
           >
@@ -942,7 +1319,7 @@ function SourcePlayer({
           </span>
           <div>
             <strong>导入本地音频</strong>
-            <small>点此选择或拖入 MP3、WAV 等音频文件，慢放不变调</small>
+            <small>拖入 MP3、WAV 等录音，本地分轨、自动识别、为旋律配和弦</small>
           </div>
         </button>
       ) : (
@@ -1031,6 +1408,24 @@ function SourcePlayer({
                   </button>
                 </div>
                 <div className="tr-group">
+                  {duration > 30 && samples && (
+                    <button
+                      className="tr-action"
+                      title="从播放位置向后选取最多 10 秒"
+                      onClick={() => {
+                        if (reviewing) onRead(null)
+                        player.current?.pause()
+                        const from = Math.min(player.current?.currentTime ?? time, duration - 0.2)
+                        seek(from)
+                        setStart(from)
+                        setEnd(Math.min(duration, from + 10))
+                        setLoop(false)
+                        setOutside(false)
+                      }}
+                    >
+                      取后 10 秒
+                    </button>
+                  )}
                   <button className="tr-action" onClick={() => mark(true)}>
                     设 A <small>{timestamp(start)}</small>
                   </button>
@@ -1052,6 +1447,7 @@ function SourcePlayer({
                   <button
                     className="tr-reset"
                     onClick={() => {
+                      if (reviewing) onRead(null)
                       setStart(0)
                       setEnd(duration)
                       setLoop(false)
@@ -1078,6 +1474,21 @@ function SourcePlayer({
                     ? '可设置 A/B 循环，先听一小段。填好品号后，在谱面下方核对答案。'
                     : '拖动时间轴，暂停后可按 0.1 秒微调位置。依次设 A 和 B，再播放这段。'}
               </p>
+              <AnalyzeAudio
+                visible={visible}
+                key={start + '-' + end}
+                samples={samples}
+                start={start}
+                end={end}
+                solo={solo}
+                beforeSolo={() => {
+                  stopTab()
+                  player.current?.pause()
+                }}
+                rate={rate}
+                reviewing={reviewing}
+                onResult={(notes, track) => onRead({ notes, track, start, end })}
+              />
               {shortcut &&
                 createPortal(
                   <>

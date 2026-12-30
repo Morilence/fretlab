@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   AudioLines,
@@ -18,6 +18,7 @@ import { audio } from './audio'
 import { names, scales, spell, strings, strum, useSaved, useTransport } from './music'
 import { PlayIcon, Select } from './ui'
 import { Board, Legend, type Spot } from './Board'
+import TabScore from './TabScore'
 import './practice.css'
 
 const grooves = [
@@ -129,6 +130,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
   const layers = useRef(mix)
   const tempo = useRef(bpm)
   const [index, setIndex] = useState(-1)
+  const [soloFocus, setSoloFocus] = useState(-1)
   const [lead, setLead] = useState(0)
   const [bars, setBars] = useSaved('jamBars', lesson === 23 ? 8 : 4, standalone)
   const [solos, setSolos] = useSaved<Solos>('solos', {})
@@ -143,7 +145,13 @@ export default function Jam({ lesson }: { lesson?: number }) {
   const t = useTransport()
   const ticks = bars * 24
   const record = t.playing && lead > 0 && t.step < ticks + lead
-  const currentTick = t.playing ? (t.step - lead) % ticks : -1
+  const currentTick = t.playing ? (t.step - lead) % ticks : soloFocus
+  const steps = useMemo(() => {
+    if (record || !take.length) return []
+    const score = Array.from({ length: ticks }, (): number[][] => [])
+    for (const { tick, spot } of take) score[tick].push([spot.s + 1, spot.f])
+    return score
+  }, [record, take, ticks])
   const atBeat = Math.floor(currentTick / 6)
   const bar = Math.max(0, Math.floor(atBeat / 4)) % 4
   const active = t.playing ? bar : Math.max(0, index)
@@ -156,6 +164,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
     return { low, label, notes, tones: scales[kind].steps.map((i) => spell(key, i, tonic)) }
   })
   function run(capture = false) {
+    setSoloFocus(-1)
     setIndex(-1)
     takeRef.current = take
     tempo.current = bpm
@@ -223,6 +232,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
   }
   function reset() {
     t.stop()
+    setSoloFocus(-1)
     setIndex(-1)
     hear.current = true
     dubbing(true)
@@ -232,6 +242,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
     setBpm(next)
   }
   function captureNote(spot: Spot) {
+    setSoloFocus(-1)
     if (!record || currentTick < 0) return
     const tick = Math.max(0, Math.min(ticks - 1, Math.round(((audio.now() - downbeat.current) * bpm) / 10)))
     // Keep the last solo until the player actually plays a replacement note.
@@ -326,6 +337,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
               disabled={record}
               onClick={() => {
                 t.stop()
+                setSoloFocus(-1)
                 setIndex(i)
                 strum(c.notes)
               }}
@@ -404,6 +416,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
                 <button
                   className="text-link"
                   onClick={() => {
+                    setSoloFocus(-1)
                     hear.current = !dub
                     dubbing(!dub)
                   }}
@@ -471,9 +484,8 @@ export default function Jam({ lesson }: { lesson?: number }) {
           root={root}
           mode={g.scale}
           onPick={captureNote}
-          active={
-            t.playing && dub && !record ? take.filter((n) => n.tick === currentTick).map((n) => n.spot) : []
-          }
+          follow
+          active={t.playing && !dub ? [] : steps[currentTick]?.map(([s, f]) => ({ s: s - 1, f }))}
         />
         <div className="row spaced board-bottom">
           <Legend root={root} />
@@ -490,6 +502,29 @@ export default function Jam({ lesson }: { lesson?: number }) {
           </p>
         </div>
       </section>
+      {steps.length > 0 && (
+        <section className="panel jam-score">
+          <div className="row spaced">
+            <h2>我的独奏</h2>
+            <span className="muted">每拍 6 格 · 点谱面试听并查看指位</span>
+          </div>
+          <TabScore
+            compact
+            steps={steps}
+            active={currentTick}
+            division={6}
+            bpm={bpm}
+            chords={Array.from({ length: bars }, (_, i) => chords[i % 4].label)}
+            onSelect={(i) => {
+              t.stop()
+              setSoloFocus(i)
+              setIndex(Math.floor(i / 24) % 4)
+              const at = audio.now() + 0.035
+              for (const [s, f] of steps[i]) audio.note(strings[s - 1] + f, at, (60 / bpm) * 1.3, 0.95, s)
+            }}
+          />
+        </section>
+      )}
       <div className="jam-guide">
         <p>
           <b>这一轮试试</b>

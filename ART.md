@@ -1,6 +1,10 @@
 # FretLab illustrations
 
-Generated with the built-in ImageGen tool, exported to WebP with transparency.
+Generated with the built-in ImageGen tool and exported to WebP. The two illustrated assets have transparent backgrounds.
+
+## Studio and instrument
+
+The dark rehearsal room in `src/studio.webp` contains a soft-focus amplifier, a guitar lead and a pedal. The guitar is an interactive Three.js model. `src/maple.webp` supplies figured maple for its headstock and `src/rosewood.webp` supplies dark, lengthwise wood grain for the fingerboard.
 
 ## src/rockcat.webp
 

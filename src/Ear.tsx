@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { audio } from './audio'
+import TabScore from './TabScore'
 import { names, pitch, scales, spell, strum, useSaved, useTransport } from './music'
 import { PlayIcon, Sticker } from './ui'
 import './practice.css'
@@ -95,6 +96,7 @@ export default function Ear({ lesson }: { lesson?: number }) {
   const [best, saveBest] = useSaved('best', [0, 0, 0, 0])
   const [hint, showHint] = useState(false)
   const [alternate, setAlternate] = useState(false)
+  const [replaying, replay] = useState(false)
   const t = useTransport()
   function update(patch: Partial<typeof session>) {
     store((prev) => ({ ...prev, [mode]: { ...(prev[mode] ?? session), ...patch } }))
@@ -130,6 +132,7 @@ export default function Ear({ lesson }: { lesson?: number }) {
             ][q.answer]
           : '2 弦品号为 ' + q.notes.map((n) => n - 59).join(' → ') + '。'
   function listen(notes = q.notes, slow = false) {
+    replay(notes === q.notes)
     update({ heard: true })
     setAlternate(slow)
     if (mode === 2) t.start(1, slow ? 2.45 : 1.65, (_, at) => strum(notes, at, 1.55, 0.7, slow ? 0.3 : 0.028))
@@ -332,6 +335,21 @@ export default function Ear({ lesson }: { lesson?: number }) {
                       {o}
                     </button>
                   ))}
+                </div>
+              )}
+              {answered && echo && (
+                <div className="echo-score">
+                  正确旋律 · 点谱重听单音
+                  <TabScore
+                    compact
+                    division={1}
+                    steps={q.notes.map((n) => [[2, n - 59]])}
+                    active={replaying ? t.pos : -1}
+                    onSelect={(i) => {
+                      t.stop()
+                      audio.note(q.notes[i], undefined, 1, 0.86, 2)
+                    }}
+                  />
                 </div>
               )}
               {answered && (

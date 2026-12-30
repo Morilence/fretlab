@@ -56,6 +56,15 @@
   text-align: center;
   min-height: 505px;
 }
+.echo-score {
+  margin-top: 18px;
+  background: #111113;
+  padding: 14px;
+  font-size: 13px;
+  color: var(--muted);
+  border-radius: 14px;
+  text-align: left;
+}
 .ear-top {
   color: #b1b3ba;
   font-size: 14px;
@@ -335,6 +344,24 @@
 }
 .jam-lab .muted {
   font-size: 13px;
+}
+.jam-lab .guitar-viewport {
+  height: clamp(245px, 25vw, 330px);
+  border-radius: 15px;
+  background: url('./studio.webp') center / cover;
+}
+.jam-score {
+  margin: 20px 0;
+  padding: 20px clamp(14px, 2vw, 28px);
+}
+.jam-score > .row {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.jam-score h2 {
+  font-size: 17px;
 }
 .recorder .outline {
   min-height: 36px;

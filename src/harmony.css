@@ -1,0 +1,136 @@
+.tr-harmony .select {
+  height: 35px;
+  font-size: 13px;
+}
+.tr-harmony .tr-group {
+  gap: 16px;
+}
+.tr-harmony :is(.tr-switch, .hm-undo, .tr-action) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+  min-height: 35px;
+}
+.tr-harmony .hm-undo:disabled {
+  opacity: 0.5;
+}
+.tr-harmony .tr-hint {
+  margin-top: 9px;
+}
+.hm-bars {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  margin: 16px 0;
+  overflow-x: auto;
+  scrollbar-color: #ffffff30 transparent;
+  scrollbar-width: thin;
+}
+.hm-bars button {
+  flex: 1 0 102px;
+  max-width: 200px;
+  position: relative;
+  height: 62px;
+  border-radius: 9px;
+  color: #ebecee;
+  background: #222427;
+  border: 1px solid #343638;
+}
+.hm-bars button small,
+.hm-bars button span {
+  position: absolute;
+  font-size: 11px;
+  color: var(--tr-muted);
+  font-weight: 400;
+}
+.hm-bars button small {
+  top: 6px;
+  left: 9px;
+}
+.hm-bars button span {
+  bottom: 6px;
+  right: 9px;
+}
+.hm-bars strong {
+  font-weight: 550;
+  font-size: 21px;
+}
+.hm-bars button[aria-current],
+.hm-options button[aria-pressed='true'] {
+  background: #c1f86a12;
+  border-color: #c1f86a70;
+  color: var(--tr-lime);
+}
+.hm-bars button:focus-visible {
+  outline-offset: -2px;
+}
+.hm-tone,
+.hm-detail,
+.hm-options,
+.hm-options > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--tr-muted);
+  font-size: 13px;
+}
+.hm-detail {
+  justify-content: space-between;
+  gap: 12px 22px;
+}
+.hm-tone b {
+  color: #eeefed;
+  font-weight: 500;
+}
+.hm-tone .tr-action {
+  color: #eeefed;
+}
+.hm-options > div {
+  gap: 4px;
+}
+.hm-options button[aria-pressed] {
+  height: 34px;
+  min-width: 44px;
+  border-radius: 8px;
+  border: 1px solid #383b3f;
+  font-size: 14px;
+}
+.hm-options button[aria-pressed='false'] {
+  color: #e6e6e7;
+  background: #25272a;
+}
+.hm-options button[aria-pressed='true'] {
+  border-color: #c1f86a70;
+}
+.hm-options .hm-undo {
+  color: var(--tr-lime);
+  font-size: 12px;
+  min-height: 32px;
+}
+@media (max-width: 620px) {
+  .hm-options {
+    width: 100%;
+    gap: 6px 16px;
+  }
+  .hm-options > div {
+    order: 1;
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .hm-options button[aria-pressed] {
+    min-width: 0;
+    font-size: 13px;
+  }
+  .hm-bars button {
+    flex-basis: 88px;
+  }
+  .tr-harmony .tr-group {
+    justify-content: space-between;
+    flex: 1 0 auto;
+  }
+}
