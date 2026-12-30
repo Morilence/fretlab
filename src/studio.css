@@ -210,14 +210,17 @@ main.wrap h1 {
   background: #323232;
   color: white;
 }
-.tone-choice {
-  gap: 1.2vw;
+.study-list .tone-choice {
+  gap: 10px;
 }
-.tone-choice:before {
-  content: '';
-  border-left: 1px solid #767676;
-  height: 1.38em;
-  margin-right: 0.6vw;
+.study-list .tone-choice .select {
+  height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
+  gap: 12px;
+}
+.study-list .tone-choice .select:last-child {
+  flex: 1;
 }
 .tone-choice .select,
 .console .select {
@@ -381,8 +384,8 @@ main.wrap h1 {
   border-radius: 10px;
   background: #ffffff06;
 }
-.study-list > :first-child,
-.study-list > :hover {
+.study-list > button:first-of-type,
+.study-list > :is(a, button):hover {
   color: var(--lime);
   background: #ffffff0d;
 }

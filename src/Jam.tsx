@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   AudioLines,
+  BookOpen,
+  ChevronDown,
   Circle,
   Download,
   Drum,
@@ -10,6 +12,7 @@ import {
   Plus,
   Radio,
   Repeat2,
+  SlidersHorizontal,
   Trash2,
   Undo2,
   Volume2,
@@ -83,7 +86,7 @@ const lessons: Record<number, (typeof grooves)[number]> = {
     ...grooves[0],
     title: '本课伴奏',
     pattern: Array(4).fill([0, 9]),
-    tip: '用 C、D、E 试三种节奏，每次结尾都回到 4 弦 7 品的 A。',
+    tip: '句中换三种节奏，每次都停在同一个音上，听听结尾怎样带来安定感。',
   },
   15: {
     ...grooves[0],
@@ -96,9 +99,15 @@ const lessons: Record<number, (typeof grooves)[number]> = {
       [3, 8],
       [0, 9],
     ],
-    tip: '同一句旋律，先在 C 和弦上落到 C，再在 Am 和弦上落到 A。',
+    tip: '开头三拍保持一样，最后一拍跟着低音换落点，听听调性中心怎么变。',
   },
-  20: { ...grooves[0], title: '本课伴奏', bpm: 78, pattern: Array(4).fill([0, 9]) },
+  20: {
+    ...grooves[0],
+    title: '本课伴奏',
+    bpm: 78,
+    pattern: Array(4).fill([0, 9]),
+    tip: '前两拍弹相同的音，第三拍换结尾，第四拍不拨弦。听听哪句像提问，哪句像回答。',
+  },
   21: {
     ...grooves[0],
     title: '本课伴奏',
@@ -109,10 +118,11 @@ const lessons: Record<number, (typeof grooves)[number]> = {
       [0, 9],
       [5, 9],
     ],
-    tip: '先在 Am 上弹 C，再在 Dm 上弹 D。第二轮试试把 D 换成 2 弦 6 品的 F。',
+    tip: '先只弹两个目标音。熟悉后切换到第二轮，比较走两品和走一品时，换和弦的感觉有什么不同。',
   },
 }
 type Take = { tick: number; spot: Spot }[]
+type Pick = { spot: Spot; bar: number; step: number }
 type Solos = Record<string, { take: Take; undo?: Take }>
 type Pass = 'backing' | 'record' | 'replay'
 const numerals: Record<number, string> = { 0: 'I', 3: '♭III', 5: 'IV', 7: 'V', 9: 'VI' }
@@ -140,8 +150,15 @@ export default function Jam({ lesson }: { lesson?: number }) {
   const [soloFocus, setSoloFocus] = useState(-1)
   const [pass, setPass] = useState<Pass>('backing')
   const [captured, setCaptured] = useState(false)
+  const [mixOpen, setMixOpen] = useState(false)
+  const [theoryOpen, setTheoryOpen] = useState(false)
+  const [preparing, setPreparing] = useState(false)
   const [numbered, setNumbered] = useState(false)
-  const [picked, setPicked] = useState<{ spot: Spot; step: number }>()
+  const [targetsOnly, setTargetsOnly] = useState(true)
+  const [second, setSecond] = useState(false)
+  const [reached, setReached] = useState<number[]>([])
+  const [picked, setPicked] = useState<Pick>()
+  const [previous, setPrevious] = useState<Pick>()
   const [confirm, setConfirm] = useState<'delete' | 'redo'>()
   const [bars, setBars] = useSaved('jamBars', lesson === 23 ? 8 : 4, standalone)
   const [solos, setSolos] = useSaved<Solos>('solos', {})
@@ -186,11 +203,14 @@ export default function Jam({ lesson }: { lesson?: number }) {
   const chord = chords[bar % 4]
   const next = chords[(bar + 1) % 4]
   const scale = scales[g.scale]
+  const plan = preset === 0 && lesson !== undefined ? lessonPlan(lesson, root, second) : undefined
+  const goalIndex = plan ? bar % plan.targets.length : 0
+  const target = plan?.targets[goalIndex]
+  const upcoming = plan?.targets[(bar + 1) % plan.targets.length]
+  const canReview = !t.playing && plan && reached.length === plan.targets.length
   const preview = !t.playing && soloFocus >= 0
-  const hit =
-    picked && picked.step + 12 > t.step && Math.floor(picked.step / 24) === Math.floor(t.step / 24)
-      ? picked.spot
-      : undefined
+  const current = picked && Math.floor(picked.step / 24) === Math.floor(t.step / 24) ? picked : undefined
+  const hit = current && current.step + 12 > t.step ? current.spot : undefined
   // Keep even a short attack visible for one beat, but never carry it into another chord.
   const sounding =
     replay && dub
@@ -202,21 +222,38 @@ export default function Jam({ lesson }: { lesson?: number }) {
         ? steps[currentTick]
         : undefined
   const active = hit ? [hit] : sounding?.map(([s, f]) => ({ s: s - 1, f }))
-  const focus = active?.[0]
-  const pitchClass = focus ? (strings[focus.s] + focus.f) % 12 : -1
-  const distance = (pitchClass - root + 12) % 12
-  const interval = (pitchClass - chord.key + 12) % 12
-  const tone = scales[chord.kind].steps.indexOf(interval)
-  const inScale = scale.steps.includes(distance)
-  const blue = g.scale === 4 && distance === 6
-  const playedName = inScale ? spell(root, distance) : (chord.tones[tone] ?? names[pitchClass])
+  const focus = active?.[0] ?? current?.spot
+  function describe(spot: Spot, c: typeof chord) {
+    const pitch = (strings[spot.s] + spot.f) % 12
+    const distance = (pitch - root + 12) % 12
+    const interval = (pitch - c.key + 12) % 12
+    const tone = scales[c.kind].steps.indexOf(interval)
+    const inScale = scale.steps.includes(distance)
+    const name = inScale ? spell(root, distance) : (c.tones[tone] ?? names[pitch])
+    const role =
+      tone >= 0
+        ? `${c.label} 的${roles[interval]}${inScale ? '' : '，在音阶外'}`
+        : g.scale === 4 && distance === 6
+          ? '蓝调音'
+          : `${inScale ? '在音阶内，' : ''}不在 ${c.label} 里`
+    return { name, distance, tone, role }
+  }
+  const played = focus && describe(focus, chord)
+  const onTarget = target && focus && target.s === focus.s && target.f === focus.f
+  const last = current ? previous : (picked ?? previous)
+  const review = last && describe(last.spot, chords[last.bar % 4])
   const trace = record && !captured ? [] : take
   const stopLabel = countIn ? '取消预备' : record ? '停止录制' : replay ? '停止回放' : '停止伴奏'
+  function releaseNote() {
+    if (picked) setPrevious(picked)
+    setPicked(undefined)
+  }
   function run(mode: Pass) {
     const capture = mode === 'record'
+    setPreparing(false)
     setPass(mode)
     setCaptured(false)
-    setPicked(undefined)
+    releaseNote()
     setSoloFocus(-1)
     setIndex(0)
     takeRef.current = capture ? [] : take
@@ -283,15 +320,18 @@ export default function Jam({ lesson }: { lesson?: number }) {
       true
     )
   }
-  function stop() {
+  function stop(keepComparison = false) {
     t.stop()
-    setPicked(undefined)
+    if (keepComparison && current && !countIn) setPicked({ ...current, step: -1 })
+    else releaseNote()
     setSoloFocus(-1)
     setIndex(bar)
     if (countIn) setPass('backing')
   }
   function reset() {
     stop()
+    setPrevious(undefined)
+    setReached([])
     setIndex(0)
     setPass('backing')
   }
@@ -301,7 +341,10 @@ export default function Jam({ lesson }: { lesson?: number }) {
   }
   function captureNote(spot: Spot) {
     setSoloFocus(-1)
-    setPicked({ spot, step: t.step })
+    if (picked) setPrevious(picked)
+    setPicked({ spot, step: t.step, bar })
+    if (!countIn && target?.s === spot.s && target.f === spot.f && !reached.includes(goalIndex))
+      setReached([...reached, goalIndex])
     if (!record || countIn) return
     const tick = Math.max(0, Math.min(ticks - 1, Math.round(((audio.now() - downbeat.current) * bpm) / 10)))
     // Only replace a saved take on the first note, retaining one undo level.
@@ -314,6 +357,12 @@ export default function Jam({ lesson }: { lesson?: number }) {
       const undo = !played.length && saved?.take.length ? saved.take : saved?.undo
       return { ...previous, [slot]: { take: data, undo } }
     })
+  }
+  function selectChord(i: number) {
+    stop()
+    setIndex(i + (bar >= 4 ? 4 : 0))
+    touchPractice()
+    strum(chords[i].notes)
   }
   function playGrid(tick: number) {
     stop()
@@ -332,47 +381,43 @@ export default function Jam({ lesson }: { lesson?: number }) {
     <div className="jam">
       <div className="page-heading">
         <h1>即兴伴奏</h1>
-        <p>点和弦试听，再跟着伴奏弹。用指板录一轮，听听同一个音遇到不同和弦会怎样。</p>
-      </div>
-      <section className="panel mixer">
-        <div className="row spaced jam-settings">
-          <div className="seg">
-            {styles.map((style, i) => (
+        {lesson === undefined && (
+          <a className="text-link" href="#/courses/20">
+            跟课练习
+            <ArrowRight size={16} />
+          </a>
+        )}
+        {plan?.rounds && (
+          <div className="seg jam-rounds">
+            {plan.rounds.map((label, i) => (
               <button
-                key={i}
-                className={preset === i ? 'on' : ''}
-                disabled={record}
+                key={label}
+                aria-pressed={Number(second) === i}
+                className={Number(second) === i ? 'on' : ''}
                 onClick={() => {
-                  if (i === preset) return
-                  reset()
-                  choose(i)
-                  setRoot(style.root)
-                  setBpm(style.bpm)
+                  if (Number(second) === i) return
+                  if (t.playing) releaseNote()
+                  else {
+                    stop()
+                    setIndex(0)
+                  }
+                  setReached([])
+                  setSecond(i === 1)
                 }}
               >
-                {style.title}
+                {i ? '第二轮' : '第一轮'} · {label}
               </button>
             ))}
           </div>
+        )}
+      </div>
+      <section className="panel mixer">
+        <div className="row spaced jam-settings">
           <div className="row">
-            <span className="muted">调性</span>
-            {record ? (
-              <span className="select">{names[root]}</span>
-            ) : (
-              <Select
-                options={names.map((name, n) =>
-                  [4, 8].some((size) => solos[`${track}-${n}-${size}`]?.take.length) && n !== root
-                    ? name + ' · 已录'
-                    : name
-                )}
-                label="选择调性"
-                value={root}
-                onChange={(v) => {
-                  reset()
-                  setRoot(v)
-                }}
-              />
-            )}
+            <button className="primary" onClick={() => (t.playing ? stop(true) : run('backing'))}>
+              <PlayIcon active={t.playing} />
+              {t.playing ? stopLabel : '播放伴奏'}
+            </button>
             <div className="tempo row">
               <button
                 className="icon"
@@ -404,54 +449,48 @@ export default function Jam({ lesson }: { lesson?: number }) {
               </button>
             </div>
           </div>
-        </div>
-        <div className="chords">
-          {chords.map((c, i) => (
-            <button
-              key={i}
-              className={bar % 4 === i && !countIn ? 'playing-chord' : ''}
-              disabled={record}
-              onClick={() => {
-                stop()
-                setIndex(i + (bar >= 4 ? 4 : 0))
-                touchPractice()
-                strum(c.notes)
-              }}
-            >
-              <span>0{i + (bar >= 4 ? 5 : 1)}</span>
-              <b>{c.degree}</b>
-              <strong>{c.label}</strong>
-              <small>{c.tones.join(' · ')}</small>
-              <div className="beat-pips">
-                {beats.map((b) => (
-                  <i key={b} className={t.playing && atBeat % 16 === i * 4 + b ? 'on' : ''} />
-                ))}
-              </div>
-            </button>
-          ))}
-        </div>
-        <div className="row spaced mix-buttons">
           <div className="row">
-            <button className="primary" onClick={() => (t.playing ? stop() : run('backing'))}>
-              <PlayIcon active={t.playing} />
-              {t.playing ? stopLabel : '播放伴奏'}
+            {record ? (
+              <span className="select">{plan ? '本课伴奏' : g.title}</span>
+            ) : (
+              <Select
+                label="伴奏风格"
+                options={styles.map((style, i) => (lesson === 23 && i === 0 ? '本课伴奏' : style.title))}
+                value={preset}
+                onChange={(i) => {
+                  reset()
+                  choose(i)
+                  setRoot(styles[i].root)
+                  setBpm(styles[i].bpm)
+                }}
+              />
+            )}
+            <span className="muted">调性</span>
+            {record ? (
+              <span className="select">{names[root]}</span>
+            ) : (
+              <Select
+                options={names.map((name, n) =>
+                  [4, 8].some((size) => solos[`${track}-${n}-${size}`]?.take.length) && n !== root
+                    ? name + ' · 已录'
+                    : name
+                )}
+                label="选择调性"
+                value={root}
+                onChange={(v) => {
+                  reset()
+                  setRoot(v)
+                }}
+              />
+            )}
+            <button className="outline" aria-expanded={mixOpen} onClick={() => setMixOpen(!mixOpen)}>
+              <SlidersHorizontal size={16} />
+              {mix.every(Boolean) ? '混音' : mix.some(Boolean) ? '部分静音' : '全部静音'}
+              <ChevronDown size={15} />
             </button>
-            <span className="muted jam-progression">
-              每小节四拍 ·{' '}
-              {record ? (
-                '录制时锁定和弦'
-              ) : (
-                <Term
-                  topic="degree"
-                  label="和弦级数怎么看？"
-                  root={root}
-                  pitches={chords.map((c) => 48 + root + c.offset)}
-                  detail={`以 ${names[root]} 为 1，${chord.label} 的根音 ${chord.tones[0]} 在 ${degrees[chord.offset]} 级，所以记作 ${chord.degree}。这里小写表示小三和弦，大写表示大三和弦，后面加 7 表示属七和弦。听听这四个根音。`}
-                  onOpen={stop}
-                />
-              )}
-            </span>
           </div>
+        </div>
+        {mixOpen && (
           <div className="row tracks">
             {channels.map(({ title, Icon }, i) => (
               <button
@@ -469,6 +508,25 @@ export default function Jam({ lesson }: { lesson?: number }) {
               </button>
             ))}
           </div>
+        )}
+        <div className="chords">
+          {chords.map((c, i) => (
+            <button
+              key={i}
+              title={`${c.label} · ${c.degree} 级 · ${c.tones.join(' · ')}`}
+              className={bar % 4 === i && !countIn ? 'playing-chord' : ''}
+              disabled={record}
+              onClick={() => selectChord(i)}
+            >
+              <span>0{i + (bar >= 4 ? 5 : 1)}</span>
+              <strong>{c.label}</strong>
+              <div className="beat-pips">
+                {beats.map((b) => (
+                  <i key={b} className={t.playing && atBeat % 16 === i * 4 + b ? 'on' : ''} />
+                ))}
+              </div>
+            </button>
+          ))}
         </div>
       </section>
       <section ref={lab} className="panel lab jam-lab">
@@ -486,19 +544,34 @@ export default function Jam({ lesson }: { lesson?: number }) {
                   detail={
                     g.scale === 4
                       ? `${spell(root, 6)} 是 ${names[root]} 布鲁斯音阶里的 ♭5（降五级），比五级 ${spell(root, 7)} 低一品。在同一根弦上试试 4 → ♭5 → 5，最后一个音停长一点。`
-                      : `指板上亮起的 ${scale.steps.map((i) => spell(root, i)).join('、')} 组成 ${names[root]} ${scale.name}。先按顺序听一遍，再切到「级数」，找出不同弦上的 1。`
+                      : `${scale.steps.map((i) => spell(root, i)).join('、')} 组成 ${names[root]} ${scale.name}。先按顺序听一遍，再切到「级数」，找出不同弦上的 1。`
                   }
                   pitches={scale.steps.map((i) => root + 48 + i)}
-                  onOpen={stop}
+                  onOpen={() => stop(true)}
                 />
               )}
             </h2>
             <div className="seg">
-              {['音名', '级数'].map((label, i) => (
+              {plan && (
+                <button
+                  className={targetsOnly ? 'on' : ''}
+                  aria-pressed={targetsOnly}
+                  onClick={() => {
+                    setTargetsOnly(true)
+                    setNumbered(false)
+                  }}
+                >
+                  本课落点
+                </button>
+              )}
+              {[plan ? '全部音名' : '音名', '级数'].map((label, i) => (
                 <button
                   key={label}
-                  className={Number(numbered) === i ? 'on' : ''}
-                  onClick={() => setNumbered(i === 1)}
+                  className={!(plan && targetsOnly) && Number(numbered) === i ? 'on' : ''}
+                  onClick={() => {
+                    setNumbered(i === 1)
+                    setTargetsOnly(false)
+                  }}
                 >
                   {label}
                 </button>
@@ -506,21 +579,12 @@ export default function Jam({ lesson }: { lesson?: number }) {
             </div>
           </div>
           <div className="row recorder">
-            {!record && (
-              <Select
-                label="录制长度"
-                options={[4, 8].map(
-                  (size) =>
-                    size +
-                    ' 小节' +
-                    (size !== bars && solos[`${track}-${root}-${size}`]?.take.length ? ' · 已录' : '')
-                )}
-                value={bars === 4 ? 0 : 1}
-                onChange={(n) => {
-                  reset()
-                  setBars(n ? 8 : 4)
-                }}
-              />
+            {empty && !take.length && <span className="muted">本轮未录入音符</span>}
+            {!record && !take.length && !!undo?.length && (
+              <button className="text-link" onClick={restore}>
+                <Undo2 size={14} />
+                撤销移除
+              </button>
             )}
             {replay && (
               <button
@@ -535,200 +599,313 @@ export default function Jam({ lesson }: { lesson?: number }) {
                 {dub ? '静音独奏' : '取消静音'}
               </button>
             )}
-            {record && (
-              <span className="muted">{countIn ? '等倒数结束再弹' : '录满 ' + bars + ' 小节后自动回放'}</span>
-            )}
-            {t.playing ? (
-              <button className={'outline' + (record ? ' live' : '')} onClick={stop}>
+            {(record || replay) && (
+              <button className={'outline' + (record ? ' live' : '')} onClick={() => stop(true)}>
                 <PlayIcon active size={12} />
                 {stopLabel}
               </button>
-            ) : (
-              take.length > 0 && (
-                <button className="outline jam-replay" onClick={() => run('replay')}>
-                  <PlayIcon active={false} size={13} /> 回放独奏
-                </button>
-              )
+            )}
+            {!t.playing && take.length > 0 && (
+              <button className="outline jam-replay" onClick={() => run('replay')}>
+                <PlayIcon active={false} size={13} /> 回放独奏
+              </button>
             )}
             {!record && !replay && (
               <button
                 className="outline jam-record"
-                onClick={() => {
-                  if (take.length) {
-                    stop()
-                    setConfirm('redo')
-                  } else run('record')
-                }}
+                aria-expanded={preparing}
+                onClick={() => setPreparing(!preparing)}
               >
                 <Circle color="#ff805f" fill="#ff805f" size={12} />
                 {take.length ? '重新录制' : '录一轮'}
+                <ChevronDown size={16} />
               </button>
             )}
           </div>
         </div>
-        <div className={'jam-timeline' + (record ? ' recording' : '')}>
-          <div className="jam-status">
-            <strong role="status">
-              {countIn ? (
-                <>
-                  预备 <b key={atBeat}>{-atBeat}</b>
-                </>
-              ) : record ? (
-                <>
-                  <i />
-                  录制中 · 已录 {trace.length} 音
-                </>
-              ) : replay ? (
-                <>
-                  <Repeat2 size={15} />
-                  {dub ? '循环回放' : '独奏已静音'} · {take.length} 音
-                </>
-              ) : t.playing ? (
-                '仅播放伴奏'
-              ) : empty ? (
-                '本轮未录入音符'
-              ) : take.length ? (
-                '已保存独奏 · ' + take.length + ' 音'
-              ) : undo?.length ? (
-                '已移除独奏'
-              ) : (
-                '可录指板和构成音'
+        {preparing && (
+          <div className="row jam-prepare">
+            <span>预备四拍后录下点按的音符，录满自动回放。</span>
+            <Select
+              label="录制长度"
+              options={[4, 8].map(
+                (size) =>
+                  size +
+                  ' 小节' +
+                  (size !== bars && solos[`${track}-${root}-${size}`]?.take.length ? ' · 已录' : '')
               )}
-            </strong>
-            <span>
-              {countIn ? (
-                '预备四拍，暂不录入'
-              ) : t.playing ? (
-                `第 ${bar + 1} / ${bars} 小节 · 第 ${(atBeat % 4) + 1} 拍`
-              ) : empty && take.length ? (
-                '已保留上一版独奏'
-              ) : take.length ? (
-                '保存在本机 · 下方可看谱'
-              ) : undo?.length ? (
-                <button className="text-link" onClick={restore}>
-                  <Undo2 size={14} />
-                  撤销移除
-                </button>
-              ) : (
-                '点「录一轮」后预备四拍'
-              )}
-            </span>
+              value={bars === 4 ? 0 : 1}
+              onChange={(n) => {
+                reset()
+                setBars(n ? 8 : 4)
+              }}
+            />
+            <button
+              className="outline jam-record"
+              onClick={() => {
+                if (take.length) {
+                  stop()
+                  setConfirm('redo')
+                } else run('record')
+              }}
+            >
+              开始录制
+            </button>
           </div>
-          <div className="jam-measures">
-            {Array.from({ length: bars }, (_, i) => (
-              <div className={'jam-measure' + (i === bar ? ' current' : '')} key={i}>
-                <div>
-                  <span>{i + 1}</span>
-                  {chords[i % 4].label}
+        )}
+        {(record || take.length > 0) && (
+          <div className={'jam-timeline' + (record ? ' recording' : '')}>
+            <div className="jam-status">
+              <strong role="status">
+                {countIn ? (
+                  <>
+                    预备 <b key={atBeat}>{-atBeat}</b>
+                  </>
+                ) : record ? (
+                  <>
+                    <i />
+                    录制中 · {trace.length} 音
+                  </>
+                ) : replay ? (
+                  <>
+                    <Repeat2 size={15} />
+                    {dub ? '循环回放' : '独奏已静音'}
+                  </>
+                ) : t.playing ? (
+                  '仅播放伴奏'
+                ) : empty ? (
+                  '本轮未录入音符'
+                ) : (
+                  '独奏已保存 · ' + take.length + ' 音'
+                )}
+              </strong>
+              <span>
+                {countIn
+                  ? '倒数结束后开始'
+                  : t.playing
+                    ? `第 ${bar + 1} / ${bars} 小节 · 第 ${(atBeat % 4) + 1} 拍`
+                    : empty
+                      ? '已保留上一版独奏'
+                      : '下方可看谱'}
+              </span>
+            </div>
+            <div className="jam-measures">
+              {Array.from({ length: bars }, (_, i) => (
+                <div className={'jam-measure' + (i === bar ? ' current' : '')} key={i}>
+                  <div>
+                    <span>{i + 1}</span>
+                    {chords[i % 4].label}
+                  </div>
+                  <div className="jam-lane">
+                    {trace.map(
+                      ({ tick, spot }) =>
+                        Math.floor(tick / 24) === i && (
+                          <i
+                            key={tick + '-' + spot.s}
+                            style={{
+                              left: (((tick % 24) + 0.5) / 24) * 100 + '%',
+                              top: ((spot.s + 0.5) / 6) * 100 + '%',
+                            }}
+                          />
+                        )
+                    )}
+                    {i === bar && currentTick >= 0 && (
+                      <b style={{ left: (((currentTick % 24) + 0.5) / 24) * 100 + '%' }} />
+                    )}
+                  </div>
                 </div>
-                <div className="jam-lane">
-                  {trace.map(
-                    ({ tick, spot }) =>
-                      Math.floor(tick / 24) === i && (
-                        <i
-                          key={tick + '-' + spot.s}
-                          style={{
-                            left: (((tick % 24) + 0.5) / 24) * 100 + '%',
-                            top: ((spot.s + 0.5) / 6) * 100 + '%',
-                          }}
-                        />
-                      )
-                  )}
-                  {i === bar && currentTick >= 0 && (
-                    <b style={{ left: (((currentTick % 24) + 0.5) / 24) * 100 + '%' }} />
-                  )}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
         <div className="jam-coach">
-          <div className="row jam-tones">
-            <strong>{chord.label}</strong>
-            {chord.tones.map((name, i) => {
-              const spot = landing(chord.notes[i])
-              const role = roles[scales[chord.kind].steps[i]]
-              return (
-                <button
-                  key={i}
-                  className={focus && i === tone ? 'selected' : ''}
-                  title={`${name} · ${spot.s + 1} 弦 ${spot.f} 品`}
-                  onClick={() => {
-                    touchPractice()
-                    if (!t.playing) {
-                      audio.stop()
-                      strum(chord.notes, undefined, 1.2, 0.35)
-                    }
-                    captureNote(spot)
-                    audio.note(strings[spot.s] + spot.f, undefined, 1.4, 0.86, spot.s + 1)
-                  }}
-                >
-                  <b>{name}</b> {role}
-                </button>
-              )
-            })}
-          </div>
           <div className="jam-response">
-            {focus ? (
+            {target && focus && played ? (
+              <>
+                <b>{onTarget ? '找到目标了！' : played.name + ' · ' + played.role}</b>
+                {onTarget
+                  ? target.hint
+                  : target.name === played.name
+                    ? `音名对了，换到 ${target.s + 1} 弦 ${target.f} 品。`
+                    : `试试 ${target.s + 1} 弦 ${target.f} 品的 ${target.name}。`}
+                {!t.playing && !canReview && onTarget && (
+                  <button className="text-link" onClick={() => selectChord((bar + 1) % 4)}>
+                    下一小节 →
+                  </button>
+                )}
+              </>
+            ) : target ? (
+              <>
+                <b className="jam-target">
+                  {chord.label} · 第 {target.beat} 拍弹 {target.name}
+                </b>
+                {target.s + 1} 弦 {target.f} 品
+                {upcoming && upcoming !== target && ` → 下一小节在 ${next.label} 上弹 ${upcoming.name}`}
+              </>
+            ) : focus && played ? (
               <>
                 <b>
-                  {playedName} · {focus.s + 1} 弦 {focus.f} 品 · {degrees[distance]} 级
+                  {played.name} · {focus.s + 1} 弦 {focus.f} 品 · {degrees[played.distance]} 级
                 </b>
-                {blue
-                  ? `这是蓝调音，往上半音到 ${spell(root, 7)} 试试。`
-                  : tone >= 0
-                    ? `是 ${chord.label} 的${roles[interval]}${inScale ? '，试着在这里停两拍。' : '，虽然不在音阶内，也可以落在这里。'}`
-                    : `${inScale ? '在音阶内，' : ''}不在 ${chord.label} 里，接一个 ${chord.tones[0]} 试试。`}
+                {played.role}
+                {g.scale === 4 && played.distance === 6
+                  ? `，往上半音到 ${spell(root, 7)} 试试。`
+                  : played.tone >= 0
+                    ? '，试着在这里停两拍。'
+                    : `，接一个 ${chord.tones[0]} 试试。`}
               </>
-            ) : countIn ? (
-              `第一拍可以点 ${chord.tones[0]}，也可以在下方指板弹。`
+            ) : last && review && chords[last.bar % 4].label !== chord.label ? (
+              `换到 ${chord.label}，再弹一次 ${last.spot.s + 1} 弦 ${last.spot.f} 品的 ${review.name}，听听有什么不同。`
             ) : g.scale === 4 ? (
               `试试蓝调音 ${spell(root, 6)}（♭5），往右一品到 ${spell(root, 7)}（5）。`
             ) : (
-              `点左边的音听落点。先停在 ${chord.tones[0]}${next.label === chord.label ? '，下一小节换成 ' + next.tones[1] : '，换到 ' + next.label + ' 时再弹 ' + next.tones[0]}。`
+              `在指板上弹 ${chord.tones[0]}，换到 ${next.label} 时试试 ${next.tones[0]}。`
             )}
+            {canReview && <a href={`#/courses/${lesson}?quiz=1`}>回课后小测 →</a>}
           </div>
+          {last && review && (
+            <div className="jam-review">
+              <b title={`${last.spot.s + 1} 弦 ${last.spot.f} 品`}>上次 · {review.name}</b>
+              {review.role}
+              {!t.playing && (
+                <button
+                  className="text-link"
+                  onClick={() => {
+                    touchPractice()
+                    audio.stop()
+                    strum(chords[last.bar % 4].notes, undefined, 1.4, 0.35)
+                    const { s, f } = last.spot
+                    audio.note(strings[s] + f, audio.now() + 0.25, 1.3, 0.86, s + 1)
+                  }}
+                >
+                  <Volume2 size={14} /> 复听
+                </button>
+              )}
+            </div>
+          )}
         </div>
-        <Board root={root} mode={g.scale} numbered={numbered} onPick={captureNote} follow active={active} />
+        <Board
+          root={root}
+          mode={g.scale}
+          numbered={numbered}
+          onPick={captureNote}
+          follow
+          active={active}
+          target={target}
+          positions={plan && targetsOnly ? plan.targets : undefined}
+        />
         <div className="row spaced board-bottom">
           <div className="legend">
-            <span>
-              <i />
-              主音 {names[root]}
-            </span>
-            <span>
-              <i />
-              其他音阶音
-            </span>
-          </div>
-          <div className="row muted">
-            {record ? (
-              '只录指板和上方和弦音的点按，不录麦克风'
-            ) : (
+            {!(plan && targetsOnly) && (
               <>
-                <Term
-                  topic={chord.kind === 10 ? 'seventh' : 'triad'}
-                  root={chord.key}
-                  tonic={chord.tones[0]}
-                  label={chord.label + ' 是什么和弦？'}
-                  detail={`${chord.label} 是${scales[chord.kind].name}，把 ${chord.tones.join('、')} 合起来就能听见它。试着只弹其中一个音，等下一小节和弦变了，听听同一个音还稳不稳。`}
-                  pitches={chord.notes}
-                  onOpen={stop}
-                />
-                <span>·</span>
-                <Term
-                  topic="chordTone"
-                  label="落点怎么选？"
-                  root={chord.key}
-                  tonic={chord.tones[0]}
-                  detail={`${chord.tones[0]} 是 ${chord.label} 的根音，三音 ${chord.tones[1]} 比它高 ${scales[chord.kind].steps[1]} 个半音。先听 ${chord.tones[1]} 回到 ${chord.tones[0]}，再跟着伴奏弹这两个音，留两拍空白。`}
-                  pitches={[chord.notes[1] + 12, chord.notes[0] + 12]}
-                  onOpen={stop}
-                />
+                <span>
+                  <i />
+                  主音 {names[root]}
+                </span>
+                <span>
+                  <i />
+                  其他音阶音
+                </span>
               </>
             )}
+            {target && (
+              <span className="jam-goal-dot">
+                <i />
+                本课目标 {target.name}
+              </span>
+            )}
           </div>
+          <button
+            className="text-link jam-theory-toggle"
+            aria-expanded={theoryOpen}
+            onClick={() => setTheoryOpen(!theoryOpen)}
+          >
+            <BookOpen size={17} />
+            和弦拆解与练法
+            <ChevronDown size={16} />
+          </button>
         </div>
+        {theoryOpen && (
+          <div className="jam-detail">
+            <div className="row spaced">
+              <div className="row jam-tones">
+                <strong>{chord.label}</strong>
+                {chord.tones.map((name, i) => {
+                  const goal = target?.name === name
+                  const spot = goal ? target : landing(chord.notes[i])
+                  const role = roles[scales[chord.kind].steps[i]]
+                  return (
+                    <button
+                      key={i}
+                      className={i === played?.tone ? 'selected' : ''}
+                      data-target={goal ? '' : undefined}
+                      title={`${name} · ${spot.s + 1} 弦 ${spot.f} 品`}
+                      onClick={() => {
+                        touchPractice()
+                        if (!t.playing) {
+                          audio.stop()
+                          strum(chord.notes, undefined, 1.2, 0.35)
+                        }
+                        captureNote(spot)
+                        audio.note(strings[spot.s] + spot.f, undefined, 1.4, 0.86, spot.s + 1)
+                      }}
+                    >
+                      <b>{name}</b> {role}
+                    </button>
+                  )
+                })}
+              </div>
+              {!record && (
+                <div className="row">
+                  <Term
+                    topic="degree"
+                    label={chord.degree + ' 级怎么读？'}
+                    root={root}
+                    pitches={chords.map((c) => 48 + root + c.offset)}
+                    detail={`以 ${names[root]} 为 1，${chord.label} 的根音 ${chord.tones[0]} 在 ${degrees[chord.offset]} 级，所以记作 ${chord.degree}。这里小写表示小三和弦，大写表示大三和弦，后面加 7 表示属七和弦。听听这四个根音。`}
+                    onOpen={() => stop(true)}
+                  />
+                  <span>·</span>
+                  <Term
+                    topic={chord.kind === 10 ? 'seventh' : 'triad'}
+                    root={chord.key}
+                    tonic={chord.tones[0]}
+                    label={chord.label + ' 是什么和弦？'}
+                    detail={`${chord.label} 是${scales[chord.kind].name}，把 ${chord.tones.join('、')} 合起来就能听见它。试着只弹其中一个音，等下一小节和弦变了，听听同一个音还稳不稳。`}
+                    pitches={chord.notes}
+                    onOpen={() => stop(true)}
+                  />
+                  <span>·</span>
+                  <Term
+                    topic="chordTone"
+                    label="落点怎么选？"
+                    root={chord.key}
+                    tonic={chord.tones[0]}
+                    detail={
+                      target
+                        ? `${chord.label} 由 ${chord.tones.join('、')} 组成。${target.hint} 先听和弦根音，再听目标音 ${target.name}，感受它们的关系。`
+                        : `${chord.tones[0]} 是 ${chord.label} 的根音，三音 ${chord.tones[1]} 比它高 ${scales[chord.kind].steps[1]} 个半音。先听 ${chord.tones[1]} 回到 ${chord.tones[0]}，再跟着伴奏弹这两个音，留两拍空白。`
+                    }
+                    pitches={
+                      target
+                        ? [chord.notes[0], strings[target.s] + target.f]
+                        : [chord.notes[1] + 12, chord.notes[0] + 12]
+                    }
+                    onOpen={() => stop(true)}
+                  />
+                </div>
+              )}
+            </div>
+            <p>
+              {plan && plan.prompt + ' '}
+              {plan && lesson === 23
+                ? '按每小节的目标先录一遍。回听时找出最喜欢的两小节，试着只看六线谱重弹。'
+                : !plan && preset === 0 && root !== 9
+                  ? '先在高音弦上挑三个亮起的音，每两小节弹一句，最后落到绿色主音。'
+                  : g.tip}
+            </p>
+          </div>
+        )}
       </section>
       {steps.length > 0 && (
         <section className="panel jam-score">
@@ -830,20 +1007,75 @@ export default function Jam({ lesson }: { lesson?: number }) {
           </div>
         </Modal>
       )}
-      <div className="jam-guide">
-        <p>
-          <b>这一轮试试</b>
-          {preset === 0 && root !== 9
-            ? '先在高音弦上挑三个亮起的音，每两小节弹一句，最后落到绿色根音。'
-            : g.tip}
-        </p>
-        <a href={'#/courses/' + (lesson ?? 20)} className="text-link">
-          {lesson === undefined ? '跟课练习' : '返回本课'}
-          <ArrowRight size={16} />
-        </a>
-      </div>
     </div>
   )
+}
+
+// Lesson examples use A as their reference. Transpose the fingering and the cue together.
+function lessonPlan(lesson: number, root: number, second: boolean) {
+  const note = (offset: number) => spell(root, offset)
+  const spot = (string: number, fret: number, beat: number, hint: string) => {
+    // Keep both ends of each slide together, even when transposing across the nut.
+    const shift = ((root + 9) % 12) - 6
+    const s = shift === -6 && (string === 2 || string === 3) ? string : string - 1
+    const shifted = fret + shift + strings[string - 1] - strings[s]
+    const f = shifted < 0 ? shifted + 12 : shifted
+    return { s, f, beat, hint, name: note((strings[s] + f - root) % 12) }
+  }
+  const tonic = names[root]
+  const third = note(3)
+  const fourth = note(5)
+  const fifth = note(7)
+  const sixth = note(8)
+  switch (lesson) {
+    case 14:
+      return {
+        prompt: `用 ${third}、${fourth}、${fifth} 换节奏。每句最后回到 ${tonic}。`,
+        targets: [spot(4, 7, 4, `${tonic} 既是音阶的主音，也是 ${tonic}m 的根音。`)],
+      }
+    case 15:
+      return {
+        prompt: `前面三拍都弹 ${note(10)}、${fifth}、${fourth}，结尾轮流停在 ${third} 和 ${tonic}。`,
+        targets: [
+          spot(5, 3, 4, `落在 ${third} 和弦的根音上，听大调的结束感。`),
+          spot(5, 0, 4, `这次回到 ${tonic}m 的根音，听小调的结束感。`),
+        ],
+      }
+    case 20:
+      return {
+        prompt: `用 ${tonic}、${third} 开头，问句落 ${fourth}，答句落 ${tonic}。第四拍先不拨弦。`,
+        targets: [
+          spot(3, 7, 3, `${fourth} 在和弦外，留一点悬念，像在提问。`),
+          spot(4, 7, 3, `${tonic} 是和弦根音，换这个结尾来回答。`),
+        ],
+      }
+    case 21:
+      return {
+        prompt: second
+          ? `${tonic}m 最后一拍弹 ${fifth}，换到 ${fourth}m 时上行一品弹 ${sixth}。`
+          : `第一拍落准。先在 ${tonic}m 上弹 ${third}，换到 ${fourth}m 时弹 ${fourth}。`,
+        rounds: [`${third} → ${fourth}`, `${fifth} → ${sixth}`],
+        targets: second
+          ? [
+              spot(2, 5, 4, `${fifth} 是 ${tonic}m 的五音，下一拍升半音。`),
+              spot(2, 6, 1, `${sixth} 不在小调五声音阶里，却是 ${fourth}m 的三音。`),
+            ]
+          : [
+              spot(3, 5, 1, `${third} 是 ${tonic}m 的三音，换和弦时往右两品。`),
+              spot(3, 7, 1, `${fourth} 是 ${fourth}m 的根音，在这里停两拍。`),
+            ],
+      }
+    case 23:
+      return {
+        prompt: `每小节第一拍依次弹 ${third}、${fourth}、${fifth}、${tonic}。先练落点，再录独奏。`,
+        targets: [
+          spot(3, 5, 1, `第一句从 ${tonic}m 的三音开始。`),
+          spot(3, 7, 1, `高两品，落到 ${fourth}m 的根音。`),
+          spot(2, 5, 1, `换一根弦，落到 ${fifth}m 的根音。`),
+          spot(4, 7, 1, `回到主音 ${tonic}，让它多响一会儿。`),
+        ],
+      }
+  }
 }
 
 // Keep the suggested fingering close to the familiar fifth-position box.

@@ -2,7 +2,12 @@ import { strings } from './music'
 
 // A pitch doesn't identify which string was used. Preserve the detected time
 // until the player has chosen a tempo, so tempo changes can re-quantize.
-export type Detection = { startTimeSeconds: number; pitchMidi: number; amplitude: number }
+export type Detection = {
+  startTimeSeconds: number
+  durationSeconds: number
+  pitchMidi: number
+  amplitude: number
+}
 export type RecognitionMessage =
   | { progress: number; phase?: string }
   | { notes: Detection[] }
@@ -36,12 +41,12 @@ export function estimateTempo(notes: Detection[], fallback: number) {
 
 export function suggestTab(notes: Detection[], bpm: number, length: number, offset = 0, melody = false) {
   const slots = Math.max(1, Math.ceil((length * bpm) / 30 - 0.05))
-  const groups = Array.from({ length: slots }, () => new Map<number, number>())
+  const groups = Array.from({ length: slots }, () => new Map<number, Detection>())
   for (const note of notes) {
     const index = Math.min(slots - 1, Math.round(((note.startTimeSeconds + offset) * bpm) / 30))
     if (!groups[index]) continue
     const group = groups[index]
-    group.set(note.pitchMidi, Math.max(group.get(note.pitchMidi) ?? 0, note.amplitude))
+    if ((group.get(note.pitchMidi)?.amplitude ?? -1) < note.amplitude) group.set(note.pitchMidi, note)
   }
   let position = 2
   let count = 0
@@ -50,10 +55,10 @@ export function suggestTab(notes: Detection[], bpm: number, length: number, offs
     if (!group.size) return
     // Stems can retain overtones. On the melody track a weaker partial
     // must not pull the fretting hand up the neck to play a second note.
-    const notes = Array.from(group)
-      .sort((a, b) => b[1] - a[1])
+    const notes = Array.from(group.values())
+      .sort((a, b) => b.amplitude - a.amplitude)
       .slice(0, melody ? 1 : 6)
-      .sort((a, b) => b[0] - a[0])
+      .sort((a, b) => b.pitchMidi - a.pitchMidi)
     // Try compact fingerings from the highest note down. Reject string
     // collisions and avoid making the learner stretch over the whole neck.
     let bestCost = Number.POSITIVE_INFINITY
@@ -71,7 +76,7 @@ export function suggestTab(notes: Detection[], bpm: number, length: number, offs
         }
         return
       }
-      const [midi, level] = notes[n]
+      const { pitchMidi: midi, amplitude: level } = notes[n]
       for (let s = firstString; s < 6; s++) {
         const fret = midi - strings[s]
         if (fret < 0 || fret > 24) continue
@@ -88,5 +93,14 @@ export function suggestTab(notes: Detection[], bpm: number, length: number, offs
     position = hand
     count += steps[i].filter((f) => f !== null).length
   })
-  return { steps, count, omitted: notes.length - count }
+  // Quantize the played notes together. A new offbeat always takes precedence.
+  const quarters = Array.from({ length: steps.length / 2 }, (_, beat) => {
+    const i = beat * 2
+    return (
+      steps[i].some((f) => f !== null) &&
+      steps[i + 1].every((f) => f === null) &&
+      steps[i].every((f, s) => f === null || groups[i].get(strings[s] + f)!.durationSeconds >= 45 / bpm)
+    )
+  })
+  return { steps, quarters, count, omitted: notes.length - count }
 }

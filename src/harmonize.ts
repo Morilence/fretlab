@@ -55,12 +55,14 @@ export function analyze(steps: number[][][], division: number, beats: number) {
   const slots = division * beats
   const histogram = Array<number>(12).fill(0)
   const bars: Measure[] = []
+  let attacks = 0
   let first = -1,
     last = -1
   for (let i = 0; i < steps.length; i++) {
     const tick = i % slots
     if (tick === 0) bars.push({ weights: Array<number>(12).fill(0), accents: new Set(), total: 0 })
     if (!steps[i].length) continue
+    attacks++
     const bar = bars[bars.length - 1]
     const weight = tick === 0 ? 4 : beats === 4 && tick === 2 * division ? 3 : tick % division === 0 ? 2 : 1
     for (const [string, fret] of steps[i]) {
@@ -77,7 +79,7 @@ export function analyze(steps: number[][][], division: number, beats: number) {
     if (first < 0) first = bass % 12
     last = bass % 12
   }
-  const count = histogram.filter((value) => value > 0).length
+  const pitches = histogram.flatMap((value, i) => (value > 0 ? [i] : []))
   const total = histogram.reduce((a, b) => a + b, 0)
   const scores = keys.map(({ pitches }) => {
     const inside = pitches.reduce((sum, note) => sum + histogram[note], 0)
@@ -91,7 +93,8 @@ export function analyze(steps: number[][][], division: number, beats: number) {
       anchors * Math.min(4, total * 0.12)
     )
   })
-  return { bars, count, slots, estimate: scores.indexOf(Math.max(...scores)) }
+  // A repeated pitch or a single strummed triad can suggest chords without establishing a key.
+  return { bars, pitches, attacks, slots, estimate: scores.indexOf(Math.max(...scores)) }
 }
 
 // Score an entire phrase so that two equally good local choices can resolve differently.

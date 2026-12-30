@@ -33,14 +33,80 @@
   border-color: currentColor;
   background: #373540;
 }
-.ear-game[data-answered='true'] .listen {
-  margin-bottom: 20px;
+.ear-game > .listen {
+  margin-bottom: 24px;
 }
-.ear-game[data-answered='true'] .echo-notes button {
-  padding-block: 8px;
+.ear-game .listen .hint-button {
+  margin: 0;
+  padding: 0 8px;
+  height: 42px;
+  font-size: 14px;
+}
+.echo-score {
+  position: relative;
+  margin-block: 22px;
+  padding: 16px 22px;
+}
+.echo-score > span {
+  position: absolute;
+  top: 16px;
+  right: 22px;
+  font-size: 14px;
+}
+.echo-history {
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.echo-history summary {
+  width: fit-content;
+  margin: auto;
+  cursor: pointer;
+}
+.echo-history summary:hover {
+  color: var(--purple);
+}
+.echo-history .echo-seq {
+  margin-bottom: 0;
+}
+.echo-original {
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  gap: 16px;
+  margin-block: 12px;
+}
+.echo-original button {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ear-game .result {
+  gap: 20px;
+}
+.ear-game .result a.outline {
+  color: var(--purple);
+}
+.ear-game .result-actions {
+  flex: none;
+}
+@media (max-height: 850px) {
+  .ear-game:has(.echo-area) {
+    padding-block: 20px;
+  }
+  .ear-game:has(.echo-area) h2 {
+    margin-top: 16px;
+  }
+  .ear-game:has(.echo-area) .wave {
+    height: 68px;
+    margin: 6px auto 14px;
+  }
+  .ear-game .echo-notes button {
+    padding-block: 10px;
+  }
 }
 .ear-game .result p {
-  line-height: 1.7;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.8;
 }
 .ear-game .result .text-link {
   color: var(--purple);

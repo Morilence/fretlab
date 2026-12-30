@@ -5,7 +5,6 @@ import {
   ChevronDown,
   CircleHelp,
   Crosshair,
-  Ear,
   Guitar,
   Minus,
   Pause,
@@ -309,26 +308,6 @@ export default function Studio({ lesson }: { lesson: number }) {
               </button>
             </div>
           )}
-          <div className="tone-choice">
-            <Select
-              label="调性"
-              options={names}
-              value={root}
-              onChange={(v) => {
-                reset()
-                setRoot(v)
-              }}
-            />
-            <Select
-              label={chord ? '和弦' : '音阶'}
-              options={scales.map((s) => s.name)}
-              value={mode}
-              onChange={(v) => {
-                reset()
-                setMode(v)
-              }}
-            />
-          </div>
         </div>
       </div>
       <div className="stage">
@@ -440,6 +419,26 @@ export default function Studio({ lesson }: { lesson: number }) {
       {picker && (
         <Modal title="选择练习" close={() => pick(false)}>
           <div className="study-list">
+            <div className="tone-choice">
+              <Select
+                label="调性"
+                options={names}
+                value={root}
+                onChange={(v) => {
+                  reset()
+                  setRoot(v)
+                }}
+              />
+              <Select
+                label={chord ? '和弦' : '音阶'}
+                options={scales.map((s) => s.name)}
+                value={mode}
+                onChange={(v) => {
+                  reset()
+                  setMode(v)
+                }}
+              />
+            </div>
             <button
               onClick={() => {
                 pick(false)
@@ -447,7 +446,7 @@ export default function Studio({ lesson }: { lesson: number }) {
               }}
             >
               <Guitar />
-              {title}
+              开始练习 · {title}
               <Check />
             </button>
             {mode !== 13 && (
@@ -459,7 +458,7 @@ export default function Studio({ lesson }: { lesson: number }) {
                     title="试听"
                   >
                     <b>{spell(root, step)}</b>
-                    {i === 0 ? '根音' : degrees[step] + ' 级'}
+                    {i === 0 ? (chord ? '根音' : '主音') : degrees[step] + ' 级'}
                   </button>
                 ))}
               </div>
@@ -505,10 +504,6 @@ export default function Studio({ lesson }: { lesson: number }) {
             <a href={'#/courses/' + lesson}>
               <BookOpen />
               继续课程<span>第 {lesson + 1} 课</span>
-            </a>
-            <a href="#/tab">
-              <Ear />
-              自动扒谱<span>导入本地音频</span>
             </a>
           </div>
         </Modal>

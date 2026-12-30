@@ -6,6 +6,8 @@ type ScoreProps = {
   active: number
   onSelect: (index: number) => void
   division?: number
+  // A joined pair occupies two consecutive grid slots, with one attack.
+  joinedPairs?: boolean[]
   chords?: string[]
   bpm?: number
   barOffset?: number
@@ -20,6 +22,7 @@ export default function TabScore({
   active,
   onSelect,
   division = 2,
+  joinedPairs,
   chords,
   bpm,
   barOffset = 0,
@@ -79,6 +82,7 @@ export default function TabScore({
   for (let bar = first; bar < end; bar++) {
     const start = bar * slots
     const group = steps.slice(start, start + slots)
+    const joined = joinedPairs?.slice(start / 2, (start + slots) / 2)
     const count = bars === 1 ? group.length : slots
     const inset = bar === 0 ? Math.max(42, barWidth * 0.17) : barWidth * 0.025
     const beamGroup = Math.max(1, division)
@@ -87,6 +91,9 @@ export default function TabScore({
       (_, i) =>
         inset + groupWidth * (Math.floor(i / beamGroup) + 0.07 + (0.86 * ((i % beamGroup) + 0.5)) / beamGroup)
     )
+    joined?.forEach((full, j) => {
+      if (full) x[j * 2] = x[j * 2 + 1] = (x[j * 2] + x[j * 2 + 1]) / 2
+    })
     positions.push(...x.map((value) => value + bar * barWidth))
     measures.push(
       <div key={bar} className="ft-measure" style={{ left: bar * barWidth, width: barWidth }}>
@@ -118,6 +125,7 @@ export default function TabScore({
           <Notation
             vf={vf}
             group={group}
+            joined={joined}
             x={x}
             width={barWidth}
             gap={gap}
@@ -150,21 +158,32 @@ export default function TabScore({
           </div>
         )}
         {group.map((notes, i) => {
+          const pair = joined?.[Math.floor(i / 2)]
+          if (pair && i % 2) return null
           const index = start + i
+          const after = i + (pair ? 2 : 1)
           const noteNames = notes.map(([s, f]) => s + ' 弦 ' + f + ' 品').join('、') || '休止'
           const from = i === 0 ? inset : (x[i - 1] + x[i]) / 2
           const to =
-            i === count - 1
+            after === count
               ? barWidth
-              : x[i + 1] === undefined
+              : x[after] === undefined
                 ? x[i] + groupWidth / (2 * beamGroup)
-                : (x[i] + x[i + 1]) / 2
+                : (x[i] + x[after]) / 2
           return (
             <button
               key={index}
               type="button"
               className="ft-hit"
-              aria-label={'第 ' + (barOffset + bar + 1) + ' 小节第 ' + (i + 1) + ' 格，' + noteNames}
+              aria-label={
+                '第 ' +
+                (barOffset + bar + 1) +
+                ' 小节第 ' +
+                (i + 1) +
+                ' 格，' +
+                noteNames +
+                (pair ? (division === 1 ? '，两拍' : '，一拍') : '')
+              }
               aria-current={index === active ? 'step' : undefined}
               onClick={() => onSelect(index)}
               style={{ left: from, width: to - from, top: head - gap * 0.6 }}
@@ -218,6 +237,7 @@ export default function TabScore({
 type Bar = {
   vf: Vex
   group: number[][][]
+  joined?: boolean[]
   x: number[]
   width: number
   gap: number
@@ -247,6 +267,7 @@ const Notation = memo(
     a.gap === b.gap &&
     a.head === b.head &&
     a.division === b.division &&
+    a.joined?.join() === b.joined?.join() &&
     a.x[0] === b.x[0] &&
     a.group.length === b.group.length &&
     a.group.every(
@@ -259,7 +280,7 @@ const Notation = memo(
 
 function engrave(
   host: HTMLDivElement,
-  { vf, group, x, width, gap, height, head, start, division, final }: Bar
+  { vf, group, joined, x, width, gap, height, head, start, division, final }: Bar
 ) {
   const renderer = new vf.Renderer(host, vf.Renderer.Backends.SVG)
   renderer.resize(width, height)
@@ -276,8 +297,11 @@ function engrave(
   if (!start) stave.addClef('tab')
   stave.setStyle({ strokeStyle: '#bababc', fillStyle: ink, lineWidth: 1 }).setContext(ctx).drawWithStyle()
 
-  const duration = division === 0.5 ? 'h' : division === 1 ? 'q' : division <= 3 ? '8' : '16'
   const notes = group.map((positions, i) => {
+    const pair = joined?.[Math.floor(i / 2)]
+    if (pair && i % 2) return null
+    const units = pair ? division / 2 : division
+    const duration = units === 0.5 ? 'h' : units === 1 ? 'q' : units <= 3 ? '8' : '16'
     const note = positions.length
       ? new vf.TabNote(
           {
@@ -297,7 +321,7 @@ function engrave(
   const beams = []
   const tuplets = []
   for (let i = 0; division > 1 && i < notes.length; i += division) {
-    const beat = notes.slice(i, i + division)
+    const beat = notes.slice(i, i + division).filter((note) => note !== null)
     // Split a beam at each rest, preserving the original subdivision across silence.
     let run: typeof beat = []
     for (let j = 0; j <= beat.length; j++) {
@@ -322,7 +346,8 @@ function engrave(
   }
 
   notes.forEach((note, i) => {
-    if (!note.isRest() && (note.hasBeam() || division <= 1)) {
+    if (!note) return
+    if (!note.isRest() && (note.hasBeam() || division <= 1 || joined?.[Math.floor(i / 2)])) {
       note.checkStem().setExtension(Math.round(gap * (division === 0.5 ? 0.65 : 1.2)) - vf.Stem.HEIGHT)
     }
     const group = ctx.openGroup('ft-step')

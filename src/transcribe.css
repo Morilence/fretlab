@@ -1,5 +1,63 @@
 main.wrap:has(.tr-studio) {
-  width: min(1400px, 91.5%);
+  width: min(1280px, 91.5%);
+}
+.tr-studio:not(:has(.tr-harmony)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tr-session[hidden],
+.tr-panel[hidden] {
+  display: none;
+}
+.tr-intro,
+.tr-end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.tr-intro .text-link {
+  color: var(--tr-muted);
+  margin-bottom: 10px;
+}
+.tr-intro > .tr-group {
+  flex-shrink: 0;
+}
+.tr-intro .tr-tabs {
+  padding: 4px;
+  background: var(--tr-surface);
+  border-radius: 13px;
+}
+.tr-studio .tr-tabs button {
+  width: auto;
+  height: 38px;
+  font-size: 14px;
+  padding-inline: 16px;
+  border-radius: 10px;
+}
+.tr-studio .tr-tabs button[aria-pressed='true'] {
+  background: #42463a;
+  color: var(--tr-lime);
+}
+.tr-intro .tr-action[aria-pressed='true'] svg {
+  transform: rotate(90deg);
+}
+.tr-end {
+  margin-top: 18px;
+  color: var(--tr-muted);
+  font-size: 14px;
+}
+.tr-editor > .tr-toolbar:first-child {
+  margin-top: 0;
+}
+.tr-studio .tr-drop {
+  min-height: 225px;
+}
+.tr-studio .tr-intro p {
+  max-width: 620px;
+  font-size: 15px;
+}
+.tr-studio .tr-editor {
+  padding: 24px;
 }
 .tr-studio {
   --tr-lime: var(--lime, #c1f86a);
@@ -39,14 +97,10 @@ main.wrap:has(.tr-studio) {
 .tr-editor {
   scroll-margin-top: 82px;
 }
-.tr-studio .tr-editor {
-  padding: 20px;
-}
 .tr-speed > span {
   font-size: 12px;
   margin-right: 7px;
 }
-.tr-compare,
 .tr-locked {
   display: flex;
   align-items: center;
@@ -61,22 +115,17 @@ main.wrap:has(.tr-studio) {
   background: #111214;
   border-radius: 8px;
 }
-.tr-compare {
-  justify-content: space-between;
-  padding-top: 10px;
-  border-top: 1px solid var(--tr-edge);
-  margin-bottom: 10px;
-}
-.tr-compare .select {
-  height: 33px;
-  padding: 0 10px;
+.tr-toolbar .select {
+  height: 36px;
+  padding: 0 12px;
   color: #f0f1ef;
   font-size: 13px;
 }
-.tr-compare .tr-shortcuts > span {
-  min-width: 46px;
+.tr-toolbar .tr-shortcuts:not(:empty) {
+  border-left: 1px solid #ffffff20;
+  padding-left: 12px;
+  margin-right: auto;
 }
-.tr-compare .tr-reset,
 .tr-studio .tr-fine .tr-reset {
   color: var(--purple);
 }
@@ -426,6 +475,36 @@ main.wrap:has(.tr-studio) {
 .tr-challenge b {
   font-size: 15px;
   white-space: nowrap;
+}
+.tr-challenge .text-link {
+  margin-left: 12px;
+  white-space: nowrap;
+}
+.tr-duration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  gap: 8px;
+  margin-top: 10px;
+  color: #c6c9c7;
+}
+.tr-duration strong {
+  color: var(--purple);
+  margin-right: 10px;
+}
+.tr-duration .tr-action {
+  height: 32px;
+  font-size: 12px;
+}
+.tr-hold {
+  position: absolute;
+  height: 3px;
+  width: 20px;
+  background: var(--purple);
+  box-shadow: 0 0 0 3px #151618;
+  border-radius: 2px;
 }
 .tr-bpm {
   padding: 0 2px;
@@ -809,13 +888,6 @@ main.wrap:has(.tr-studio) {
 .tr-stems button.tr-action {
   flex: 1 0 auto;
 }
-.tr-head .tr-speed {
-  padding: 3px;
-}
-.tr-head .tr-speed button {
-  width: auto;
-  padding-inline: 10px;
-}
 .tr-bpm input {
   font: inherit;
   color: var(--tr-lime);
@@ -848,6 +920,9 @@ main.wrap:has(.tr-studio) {
 .tr-performance > .guitar-viewport {
   min-width: 0;
   height: clamp(166px, 24vh, 260px);
+}
+.tr-performance[data-fit='true'] > .guitar-viewport {
+  --g3-min-width: 100%;
 }
 @media (max-width: 640px) {
   .tr-analyze {

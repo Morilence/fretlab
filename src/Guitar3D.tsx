@@ -10,12 +10,22 @@ type Props = {
   overview: boolean
   markers: (Spot & { label: string; root?: boolean })[]
   active: Spot[]
+  target?: Spot
   onPick: (spot: Spot) => void
   onUnavailable: () => void
   follow?: boolean
 }
 
-export default function Guitar3D({ frets, overview, markers, active, onPick, onUnavailable, follow }: Props) {
+export default function Guitar3D({
+  frets,
+  overview,
+  markers,
+  active,
+  target,
+  onPick,
+  onUnavailable,
+  follow,
+}: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const view = useRef<ReturnType<typeof mountGuitar>>(undefined)
   const fallback = useRef(onUnavailable)
@@ -107,6 +117,7 @@ export default function Guitar3D({ frets, overview, markers, active, onPick, onU
                 key={index}
                 type="button"
                 data-spot={index}
+                data-target={target?.s === s && target.f === f ? '' : undefined}
                 className={
                   'g3-spot' +
                   (marker ? ' g3-mark' : '') +

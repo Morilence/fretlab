@@ -401,7 +401,9 @@ function App() {
           showProfile(false)
           setRoute(next)
         })
-        window.scrollTo(0, 0)
+        const quiz = next.endsWith('?quiz=1') && document.querySelector('.lesson .quiz')
+        if (quiz) quiz.scrollIntoView({ block: 'center' })
+        else window.scrollTo(0, 0)
       }
       if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         document.startViewTransition(render)
@@ -456,10 +458,10 @@ function App() {
               complete={() => setCompleted((list) => (list.includes(index) ? list : [...list, index]))}
             />
           ))}
-        {page === 'ear' && <Ear lesson={lesson} />}
+        {page === 'ear' && <Ear lesson={lesson} echo={params.get('mode') === 'echo'} />}
         {page === 'tab' && (
           <Suspense fallback={<p className="muted">正在加载扒谱台…</p>}>
-            <Transcribe lesson={lesson} />
+            <Transcribe lesson={lesson} echo={params.get('echo')} />
           </Suspense>
         )}
         {page === 'jam' && <Jam lesson={lesson} />}

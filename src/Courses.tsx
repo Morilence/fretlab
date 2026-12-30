@@ -4,6 +4,7 @@ import {
   ArrowDown,
   BadgeCheck,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock3,
   Eye,
@@ -16,7 +17,7 @@ import { useRef, useState } from 'react'
 import { audio } from './audio'
 import { Board, type Spot } from './Board'
 import { chapters } from './lessons'
-import { pad, pitch, strings, useSaved, useTransport } from './music'
+import { pad, pitch, strings, strumDelay, useSaved, useTransport } from './music'
 import TabScore from './TabScore'
 import { PlayIcon } from './ui'
 import './courses.css'
@@ -43,15 +44,18 @@ const practiceLinks = [
 export default function Courses({ completed, last }: { completed: number[]; last: number }) {
   const allDone = completed.length === lessons.length
   const current = nextLesson(last, completed)
+  const [selected, select] = useState(Math.floor(current / 4))
+  const chapter = chapters[selected]
   return (
     <div className="course-map">
       <div className="row spaced page-heading">
-        <div>
-          <h1>学习路线</h1>
-          <p>从六线谱到自己的第一段独奏。可以按顺序练，也可以跳到感兴趣的一课。</p>
-        </div>
+        <h1>学习路线</h1>
         <a className="primary" href={'#/courses/' + current}>
-          {allDone ? '从头复习' : completed.length || last >= 0 ? '继续学习' : '开始学习'}
+          {allDone
+            ? '从头复习'
+            : completed.length || last >= 0
+              ? `继续学习 · 第 ${current + 1} 课`
+              : '开始学习'}
           <ArrowRight size={17} />
         </a>
       </div>
@@ -63,36 +67,43 @@ export default function Courses({ completed, last }: { completed: number[]; last
         {completed.length} / {lessons.length}
       </div>
       <div className="chapters">
-        {chapters.map((c, i) => (
-          <section className="panel unit" key={i}>
-            <div className="row">
-              <strong>{pad(i + 1)}</strong>
-              <div>
-                <h2>{c.title}</h2>
-                <p>{c.intro}</p>
-              </div>
+        <div className="panel chapter-list">
+          {chapters.map((c, i) => (
+            <button className="row" key={c.title} aria-pressed={i === selected} onClick={() => select(i)}>
+              <span>{pad(i + 1)}</span>
+              <b>{c.title}</b>
+              <small>
+                第 {i * 4 + 1}–{i * 4 + 4} 课
+              </small>
+              <ChevronRight size={16} />
+            </button>
+          ))}
+        </div>
+        <section className="panel unit" data-chapter={selected + 1}>
+          <div className="row">
+            <strong>{pad(selected + 1)}</strong>
+            <div>
+              <h2>{chapter.title}</h2>
+              <p>{chapter.intro}</p>
             </div>
-            {c.lessons.map((l, k) => {
-              const id = 4 * i + k
-              return (
-                <a
-                  className={'lesson-link' + (id === current && !allDone ? ' current' : '')}
-                  href={'#/courses/' + id}
-                  key={id}
-                >
-                  {completed.includes(id) ? (
-                    <BadgeCheck size={21} color="var(--lime)" />
-                  ) : (
-                    <b>{pad(id + 1)}</b>
-                  )}
-                  <span>{l.title}</span>
-                  <small>{l.minutes} 分钟</small>
-                  <ChevronRight size={16} />
-                </a>
-              )
-            })}
-          </section>
-        ))}
+          </div>
+          {chapter.lessons.map((l, k) => {
+            const id = 4 * selected + k
+            return (
+              <a
+                className={'lesson-link' + (id === current && !allDone ? ' current' : '')}
+                href={'#/courses/' + id}
+                key={id}
+              >
+                <b>{pad(id + 1)}</b>
+                <span>{l.title}</span>
+                {completed.includes(id) && <BadgeCheck size={20} color="var(--lime)" aria-label="已完成" />}
+                <small>{l.minutes} 分钟</small>
+                <ChevronRight size={16} />
+              </a>
+            )
+          })}
+        </section>
       </div>
     </div>
   )
@@ -137,18 +148,20 @@ function Demo({ index }: { index: number }) {
   const [pressed, setPressed] = useState<Spot>()
   const [excerpt, isolate] = useState(false)
   const [sequence, cue] = contrasts[index]
-  const active = t.playing ? (excerpt ? sequence[t.pos] : t.pos) : focus
+  const position = t.playing ? (excerpt ? sequence[t.pos] : t.pos) : focus
+  const active = index === 21 && position === 7 ? 6 : position
   // Lesson tempos count slots. The metronome marking in TAB counts quarter notes.
   const division = index === 4 || index === 5 || index === 16 ? 2 : index === 23 ? 0.5 : 1
   const fingerings = steps.map((group) => group.map(([s, f]) => ({ s: s - 1, f })))
   const positions = fingerings.flat()
   const sounding = pressed ? [pressed] : (fingerings[active] ?? [])
   function pick(i: number, at: number, rate: number) {
-    for (const [s, f] of steps[i]) {
+    for (const [voice, [s, f]] of steps[i].entries()) {
       // The syncopation sustains across beat three. The tonal-center example keeps a pedal note.
       const sustain = (index === 5 && i === 3) || (index === 21 && i === 6)
       const slots = sustain ? 2 : index === 15 && i % 4 === 0 && s === 5 ? 3 : 1
-      audio.note(strings[s - 1] + f, at, Math.min(3.8, (slots * 60) / bpm / rate), 0.78, s)
+      const delay = index === 18 ? (voice * strumDelay) / rate : 0
+      audio.note(strings[s - 1] + f, at + delay, Math.min(3.8, (slots * 60) / bpm / rate - delay), 0.78, s)
     }
   }
 
@@ -165,6 +178,22 @@ function Demo({ index }: { index: number }) {
           <Headphones size={20} color="var(--lime)" />
           听一听，跟着弹
         </h2>
+        {!blind && (
+          <button
+            className="text-link lesson-listen"
+            title={cue}
+            onClick={() => {
+              if (t.playing && excerpt) return t.stop()
+              setPressed(undefined)
+              setFocus(-1)
+              isolate(true)
+              t.start(sequence.length, 60 / bpm / speed, (i, at) => pick(sequence[i], at, speed))
+            }}
+          >
+            <PlayIcon size={12} active={t.playing && excerpt} />
+            {t.playing && excerpt ? '停止' : '听重点'}
+          </button>
+        )}
         <button
           className="text-link"
           onClick={() => {
@@ -176,7 +205,7 @@ function Demo({ index }: { index: number }) {
           {blind ? '显示谱面' : '隐藏谱面'}
         </button>
       </div>
-      <p>{caption}</p>
+      <p>{!blind && excerpt && t.playing ? cue : caption}</p>
       <div className="lesson-demo">
         {blind ? (
           <div className="blind">
@@ -202,6 +231,7 @@ function Demo({ index }: { index: number }) {
               steps={steps}
               active={active}
               division={division}
+              joinedPairs={index === 21 ? [false, false, false, true] : undefined}
               bpm={+((bpm * speed) / division).toFixed(2)}
               beats={index === 7 ? 3 : 4}
               onSelect={(i) => {
@@ -214,31 +244,13 @@ function Demo({ index }: { index: number }) {
           </>
         )}
       </div>
-      <div className="demo-info">
-        {blind
-          ? '可以反复听，准备好再揭晓'
-          : active >= 0 || pressed
+      {!blind && (
+        <div className="demo-info">
+          {active >= 0 || pressed
             ? sounding
                 .map(({ s, f }) => s + 1 + ' 弦 ' + f + ' 品 ' + pitch(strings[s] + f))
                 .join('   ·   ') || (index === 5 && active === 4 ? '保持上一拍的和弦' : '本格不拨弦')
-            : '点谱面试听并对照指位，或直接拨动上方琴弦'}
-      </div>
-      {!blind && (
-        <div className="lesson-listen">
-          <button
-            className="text-link"
-            onClick={() => {
-              if (t.playing && excerpt) return t.stop()
-              setPressed(undefined)
-              setFocus(-1)
-              isolate(true)
-              t.start(sequence.length, 60 / bpm / speed, (i, at) => pick(sequence[i], at, speed))
-            }}
-          >
-            <PlayIcon size={12} active={t.playing && excerpt} />
-            {t.playing && excerpt ? '停止' : '听重点'}
-          </button>
-          <span>{cue}</span>
+            : '点琴弦或谱面试听'}
         </div>
       )}
       <div className="row demo-actions">
@@ -284,6 +296,7 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
   const l = lessons[index]
   const ci = Math.floor(index / 4)
   const [picked, setPicked] = useState(-1)
+  const [showChecks, toggleChecks] = useState(false)
   const [checks, update] = useSaved<number[]>('lesson.' + index + '.checks', [])
   const { label, route } = practiceLinks.find((item) => item.lessons.includes(index))!
   const demo = useRef<HTMLElement>(null)
@@ -325,70 +338,47 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
             </button>
           </div>
           {l.blocks.map((b, i) => (
-            <div key={i} className="explain">
-              <h2>{b.title}</h2>
+            <details key={i} className="explain" open={i === 0}>
+              <summary className="row spaced">
+                <h2>{b.title}</h2>
+                <ChevronDown size={18} />
+              </summary>
               <p>{b.text}</p>
-            </div>
+            </details>
           ))}
-        </article>
-        <aside ref={demo} className="panel">
-          <Demo index={index} />
-          <div className="checklist">
-            <div className="row spaced">
-              <h3>拿起吉他试试</h3>
-              <small className={checks.length === l.practice.length ? 'complete' : ''}>
-                已练 {checks.length} / {l.practice.length}
-              </small>
-            </div>
-            {l.practice.map((p, i) => (
+          <details className="panel quiz" open={location.hash.endsWith('?quiz=1')}>
+            <summary className="row quiz-label">
+              <h3>课后小测</h3>
+              {done ? (
+                <span className="row">
+                  <BadgeCheck size={16} /> 已完成
+                </span>
+              ) : (
+                <small>答对即完成本课</small>
+              )}
+              <ChevronDown size={18} />
+            </summary>
+            <p>{l.quiz.q}</p>
+            {l.quiz.options.map((option, i) => (
               <button
+                className={'answer' + (picked === i ? (correct ? ' yes' : ' no') : '')}
                 key={i}
-                aria-pressed={checks.includes(i)}
-                className={checks.includes(i) ? 'checked' : ''}
-                onClick={() => update(checks.includes(i) ? checks.filter((c) => c !== i) : [...checks, i])}
+                onClick={() => {
+                  setPicked(i)
+                  if (i === l.quiz.answer) complete()
+                }}
               >
-                <span>{checks.includes(i) && <Check size={15} />}</span>
-                {p}
+                <b>{'ABC'[i]}</b>
+                {option}
               </button>
             ))}
-            <a className="text-link" href={'#/' + route + '?lesson=' + index}>
-              <Volume2 size={15} />
-              {label}
-              <ArrowRight size={15} />
-            </a>
-          </div>
-        </aside>
-        <section className="panel quiz">
-          <div className="row spaced quiz-label">
-            <h3>课后小测</h3>
-            {done ? (
-              <span className="row">
-                <BadgeCheck size={16} /> 本课已完成
-              </span>
-            ) : (
-              <small>答对后自动完成本课</small>
+            {picked >= 0 && (
+              <p className={'feedback' + (correct ? '' : ' wrong')}>
+                <b>{correct ? '答对了！' : '再试一次。'}</b>
+                {correct ? l.quiz.why : l.quiz.hint}
+              </p>
             )}
-          </div>
-          <p>{l.quiz.q}</p>
-          {l.quiz.options.map((option, i) => (
-            <button
-              className={'answer' + (picked === i ? (correct ? ' yes' : ' no') : '')}
-              key={i}
-              onClick={() => {
-                setPicked(i)
-                if (i === l.quiz.answer) complete()
-              }}
-            >
-              <b>{'ABC'[i]}</b>
-              {option}
-            </button>
-          ))}
-          {picked >= 0 && (
-            <p className={'feedback' + (correct ? '' : ' wrong')}>
-              <b>{correct ? '答对了！' : '再试一次。'}</b>
-              {correct ? l.quiz.why : l.quiz.hint}
-            </p>
-          )}
+          </details>
           <div className="row spaced lesson-nav">
             {index > 0 && (
               <a className="text-link" href={'#/courses/' + (index - 1)}>
@@ -403,7 +393,39 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
               <ArrowRight size={16} />
             </a>
           </div>
-        </section>
+        </article>
+        <aside ref={demo} className="panel">
+          <Demo index={index} />
+          <div className="row spaced lesson-practice">
+            <button className="row" aria-expanded={showChecks} onClick={() => toggleChecks(!showChecks)}>
+              练习清单
+              <span className={checks.length === l.practice.length ? 'complete' : ''}>
+                {checks.length} / {l.practice.length}
+              </span>
+              <ChevronDown size={17} />
+            </button>
+            <a className="outline" href={'#/' + route + '?lesson=' + index}>
+              <Volume2 size={16} />
+              {label}
+              <ArrowRight size={16} />
+            </a>
+          </div>
+          {showChecks && (
+            <div className="checklist">
+              {l.practice.map((p, i) => (
+                <button
+                  key={i}
+                  aria-pressed={checks.includes(i)}
+                  className={checks.includes(i) ? 'checked' : ''}
+                  onClick={() => update(checks.includes(i) ? checks.filter((c) => c !== i) : [...checks, i])}
+                >
+                  <span>{checks.includes(i) && <Check size={15} />}</span>
+                  {p}
+                </button>
+              ))}
+            </div>
+          )}
+        </aside>
       </div>
     </div>
   )

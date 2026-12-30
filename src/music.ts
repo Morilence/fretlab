@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { audio } from './audio'
 
 export const strings = [64, 59, 55, 50, 45, 40]
+export const echoFrets = [0, 1, 3, 5, 6, 8]
+// A short downstroke separates adjacent strings without changing the written beat.
+export const strumDelay = 0.024
 export const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B']
 export const degrees = ['1', '♭2', '2', '♭3', '3', '4', '♭5', '5', '♭6', '6', '♭7', '7']
 export const pitch = (midi: number, name = names[midi % 12]) =>

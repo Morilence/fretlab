@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   AudioLines,
-  CircleHelp,
+  ChevronDown,
   Fingerprint,
   Grid3X3,
   Mic,
@@ -101,13 +101,35 @@ const subdivisions = [
   },
 ]
 
+const rhythmExercises: Record<number, { bpm: number; division: number; title: string; tip: string }> = {
+  4: {
+    bpm: 60,
+    division: 2,
+    title: '用 5 弦空弦练四拍',
+    tip: '第 1、3 拍各拨一次，第 2、4 拍各拨两次。脚只踩数字，连弹四小节。',
+  },
+  5: {
+    bpm: 56,
+    division: 2,
+    title: '第 3 拍的下扫落空',
+    tip: '跟着数「下、空、下、上、空、上、下、空」。右手保持下上交替，空拍也照常摆动。',
+  },
+  22: {
+    bpm: 66,
+    division: 1,
+    title: '第二拍滑到 D',
+    tip: '先逐拍拨响 3 弦 5 品和 7 品，再把第二下改成滑音。下一小节用击弦，保持 D 的落点不变。',
+  },
+}
+
 function Metronome({ lesson }: { lesson?: number }) {
+  const preset = lesson === undefined ? undefined : rhythmExercises[lesson]
   const [rhythm, setRhythm] = useSaved(
     'metronome',
     {
-      bpm: lesson === 4 ? 60 : lesson === 5 ? 56 : lesson === 22 ? 66 : 80,
+      bpm: preset?.bpm ?? 80,
       meter: 2,
-      division: lesson === 4 || lesson === 5 ? 2 : 1,
+      division: preset?.division ?? 1,
       accents: [0],
     },
     lesson === undefined
@@ -123,6 +145,7 @@ function Metronome({ lesson }: { lesson?: number }) {
     : rhythm
   const { count, unit } = meters[meter]
   const subdivision = subdivisions[division - 1]
+  const exercise = meter === 2 && preset?.division === division ? preset : undefined
   const tick = comparing ? pos % 6 : pos
   const [taps, setTaps] = useState<number[]>([])
   useEffect(() => {
@@ -193,7 +216,12 @@ function Metronome({ lesson }: { lesson?: number }) {
           <div>
             <strong>{bpm}</strong>
             <span>
-              <Term topic="tempo" label="BPM" onOpen={stop} />
+              <Term
+                topic="tempo"
+                label="BPM"
+                detail={`当前每分钟 ${bpm} 个${unit === 8 ? '八' : '四'}分音符。跟着旋律连续点「跟拍定速」，就能测出速度。`}
+                onOpen={stop}
+              />
             </span>
           </div>
           <button
@@ -253,16 +281,16 @@ function Metronome({ lesson }: { lesson?: number }) {
         <p className="tl-beat-tip">
           {comparing
             ? unit === 4
-              ? '听前三组，每两声踩一次脚'
-              : '间隔没变，现在每三声踩一次脚'
-            : `每小节 ${count * division} 声 · 点击数字切换重音，紫色为重音`}
+              ? '2 + 2 + 2　每两声踩一次脚'
+              : '3 + 3　每三声踩一次脚'
+            : `每小节 ${count * division} 声 · 点数字切换重音`}
         </p>
         <div className="tl-actions">
           <button className="tl-main" onClick={() => (playing ? stop() : run(rhythm))}>
             {playing ? <Square fill="currentColor" /> : <Play fill="currentColor" />}
             {playing ? '停止' : '开始'}
           </button>
-          <button onClick={tap} disabled={comparing}>
+          <button onClick={tap} disabled={comparing} title="跟着节拍连续点按来测速度">
             <MousePointerClick />
             {!taps.length ? '跟拍定速' : taps.length === 1 ? '再点一次' : '继续跟拍'}
           </button>
@@ -275,7 +303,16 @@ function Metronome({ lesson }: { lesson?: number }) {
         </h2>
         <div>
           <h3>
-            <Term topic="beat" label="拍号" onOpen={stop} />
+            <Term
+              topic="beat"
+              label="拍号"
+              onOpen={stop}
+              detail={
+                unit === 8
+                  ? '6/8 拍按八分音符计速。每小节数六下，每三下合成一大拍，脚踩 1 和 4。'
+                  : `${count}/4 拍每小节有 ${count} 拍，一拍是一个四分音符。点数字切换重音，紫色表示重音。`
+              }
+            />
           </h3>
           <div className="tl-choices">
             {meters.map((m, i) => (
@@ -289,14 +326,9 @@ function Metronome({ lesson }: { lesson?: number }) {
               </button>
             ))}
           </div>
-          <p className="tl-sub">
-            {unit === 8
-              ? `按八分音符计速，每分钟 ${bpm} 下。每小节数六下，通常每三下合成一大拍。`
-              : `每小节 ${count} 拍，一拍是一个四分音符。现在每分钟 ${bpm} 拍，连点「跟拍定速」可以测速。`}
-          </p>
           <button className="tl-audition" onClick={compareMeters}>
             {comparing ? <Square /> : <Volume2 />}
-            {comparing ? '停止示范' : '听同样六声'} · 3/4（2+2+2）→ 6/8（3+3）
+            {comparing ? '停止示范' : '听重音对比'} · 3/4 → 6/8
           </button>
         </div>
         <div>
@@ -326,19 +358,23 @@ function Metronome({ lesson }: { lesson?: number }) {
             ))}
           </div>
         </div>
-        <div className="tl-tip">
-          <h3>
-            <CircleHelp />
-            {comparing ? '为什么速度数字变了？' : unit === 8 ? '试着踩两大拍' : subdivision.title}
-          </h3>
+        <details className="tl-tip" open={comparing || !!exercise}>
+          <summary>
+            {comparing
+              ? '为什么速度数字变了？'
+              : exercise
+                ? '本课练习 · ' + exercise.title
+                : '跟拍练习 · ' + (unit === 8 ? '试着踩两大拍' : subdivision.title)}
+            <ChevronDown size={16} />
+          </summary>
           <p>
             {comparing
               ? '先按四分音符计速，再按八分音符计速，所以 72 变成 144。两小节一样长，示范结束后恢复你的设置。'
               : unit === 8
                 ? `数「一二三、四五六」，脚只踩一和四。现在每个数字响 ${division} 声，每次踩脚之间均匀弹 ${division * 3} 下。`
-                : subdivision.tip}
+                : (exercise ?? subdivision).tip}
           </p>
-        </div>
+        </details>
       </section>
     </>
   )
@@ -543,12 +579,12 @@ function Tuner() {
           标准调弦
         </h2>
         <div>
-          <h3>选择要调的弦</h3>
-          <div className="tl-strings">
+          <div className="tl-strings" aria-label="选择要调的弦">
             {[5, 4, 3, 2, 1, 0].map((i) => (
               <button
                 key={i}
                 aria-pressed={index === i}
+                title={hz(strings[i]).toFixed(2) + ' Hz'}
                 onClick={() => {
                   stop()
                   setIndex(i)
@@ -559,23 +595,23 @@ function Tuner() {
                 <span>{i + 1} 弦</span>
                 <i style={{ height: 1 + i * 0.65 }} />
                 <b>{pitch(strings[i])}</b>
-                <span>{hz(strings[i]).toFixed(2)} Hz</span>
               </button>
             ))}
           </div>
           <p className="tl-sub">
-            单拨 {index + 1} 弦空弦，轻按其余弦消音。音差很大时，先核对弦号和八度，避免过度拧紧。
+            单拨 {index + 1} 弦空弦，轻触其余弦消音。音差大时先核对弦号和八度，避免过度拧紧。
           </p>
         </div>
         <div className="tl-tip">
           <h3>
-            <CircleHelp />
-            听听偏差有多大
+            听辨偏差
+            <Term
+              topic="tuning"
+              label="30 音分"
+              detail={`同弦相邻两品相差一个半音，也就是 100 音分。先听偏了 30 音分的 ${pitch(target)}，再听标准音，看指针怎样回到 0。`}
+              onOpen={stop}
+            />
           </h3>
-          <p>
-            同弦相邻两品差一个半音，也就是 100 <Term topic="tuning" label="音分" onOpen={stop} />。 先听偏了
-            30 音分的 {pitch(target)}，再听标准音，看指针怎样回到 0。
-          </p>
           <div className="tl-choices">
             {[-30, 30].map((detune) => (
               <button key={detune} className="tl-audition" onClick={() => reference(detune)}>
@@ -839,59 +875,62 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
           </div>
           <div className="tl-guide">
             <h3>
-              <Fingerprint />
-              指法提示
+              <b>{spell(root, step)}</b>
+              <Term
+                topic={step === 0 ? 'root' : step === 7 ? 'chordTone' : step > 7 ? 'seventh' : 'third'}
+                label={role[step]}
+                root={root}
+                pitches={step ? [notes[0], notes[0] + step] : notes}
+                detail={
+                  `${names[root]}${templates[type].suffix} 的构成音是 ${quality.steps.map((n) => spell(root, n)).join('、')}。` +
+                  (step
+                    ? `从 ${names[root]} 到 ${spell(root, step)} 相差 ${step} 个半音，在同一根弦上相隔 ${step} 品。`
+                    : '')
+                }
+                onOpen={stop}
+              />
             </h3>
-            <p>
-              从左到右是 6 弦到 1 弦。
-              <br />○ 空弦　× 不弹
-            </p>
-            <p>
-              1 食指　2 中指
-              <br />
-              {'　'}3 无名指　4 小指
-            </p>
-            <p>
-              {barre
-                ? '绿色横条用食指横按，靠近品丝更省力。'
-                : root === 0 && type === 2
-                  ? '这个常用的 C7 按法省略了五音 G。试试切换到横按，听听区别。'
-                  : '用指尖按弦，手指立起来，避免碰到相邻的弦。'}
-            </p>
-            <span>点琴弦或上方音名试听</span>
+            <p>{locations.join('、') || '此按法省略该音，点音名可单听。'}</p>
+            {!!locations.length && <p>点琴弦或音名试听</p>}
+            <details>
+              <summary>
+                <Fingerprint size={16} />
+                指法提示
+                <ChevronDown size={16} />
+              </summary>
+              <p>
+                从左至右是 6 弦到 1 弦。
+                <br />○ 空弦　× 不弹
+              </p>
+              <p>
+                1 食指　2 中指
+                <br />3 无名指　4 小指
+              </p>
+              <p>
+                {barre
+                  ? '用食指沿绿色横条横按，靠近品丝更省力。'
+                  : root === 0 && type === 2
+                    ? '这个 C7 按法省略了五音 G。切换到横按，听听区别。'
+                    : '用指尖按弦，手指立起来，避免碰到相邻的弦。'}
+              </p>
+            </details>
           </div>
         </div>
         <div className="tl-study">
-          <p>
-            <b>{spell(root, step)}</b> ·{' '}
-            <Term
-              topic={step === 0 ? 'root' : step === 7 ? 'chordTone' : step > 7 ? 'seventh' : 'third'}
-              label={role[step]}
-              root={root}
-              pitches={step ? [notes[0], notes[0] + step] : notes}
-              detail={`${names[root]}${templates[type].suffix} 的构成音是 ${quality.steps.map((n) => spell(root, n)).join('、')}。`}
-              onOpen={stop}
-            />
-            {step > 0 && `（比 ${names[root]} 高 ${step} 个半音，同弦相隔 ${step} 品）`}
-            {' · '}
-            {locations.join('、') || '此按法省略该音，可点音名单听'}
-          </p>
-          <div>
-            <button className="tl-audition" onClick={() => sound('对比')}>
-              {comparing ? <Square /> : <Volume2 />}
-              {comparing ? '停止' : '对比'}
-              <b data-playing={comparing && pos === 0}>
-                {names[root]}
-                {templates[previous].suffix}
-              </b>
-              →
-              <b data-playing={comparing && pos === 1}>
-                {names[root]}
-                {templates[type].suffix}
-              </b>
-            </button>
-            {changes(root, qualities[previous].steps, quality.steps)}
-          </div>
+          <button className="tl-audition" onClick={() => sound('对比')}>
+            {comparing ? <Square /> : <Volume2 />}
+            {comparing ? '停止' : '对比'}
+            <b data-playing={comparing && pos === 0}>
+              {names[root]}
+              {templates[previous].suffix}
+            </b>
+            →
+            <b data-playing={comparing && pos === 1}>
+              {names[root]}
+              {templates[type].suffix}
+            </b>
+          </button>
+          {changes(root, qualities[previous].steps, quality.steps)}
         </div>
         <div className="tl-actions">
           {['扫弦', '分解'].map((item, i) => (
@@ -949,6 +988,7 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
             {qualities.map((q, i) => (
               <button
                 key={q.name}
+                title={q.steps.map((step) => degrees[step]).join(' · ')}
                 aria-pressed={i === type}
                 onClick={() => {
                   stop()
@@ -963,7 +1003,6 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
                   {templates[i].suffix}
                 </b>
                 {q.name}
-                <span>{q.steps.map((step) => degrees[step]).join(' · ')}</span>
               </button>
             ))}
           </div>

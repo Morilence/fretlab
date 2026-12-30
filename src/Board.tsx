@@ -37,6 +37,7 @@ type BoardProps = {
   numbered?: boolean
   frets?: number
   active?: Spot[]
+  target?: Spot
   onPick?: (p: Spot) => void
   hidden?: boolean
   targetString?: number
@@ -70,6 +71,7 @@ export function Board(props: BoardProps) {
       <Suspense fallback={<div className="instrument-loading">正在加载指板…</div>}>
         <Guitar3D
           {...{ frets, overview, markers, active, follow }}
+          target={props.target}
           onPick={(spot) => {
             touchPractice()
             props.onPick?.(spot)
@@ -91,6 +93,7 @@ function FlatBoard({
   numbered,
   frets = 12,
   active,
+  target,
   onPick,
   hidden,
   targetString,
@@ -158,6 +161,7 @@ function FlatBoard({
                 return (
                   <button
                     key={f}
+                    data-target={target?.s === s && target.f === f ? '' : undefined}
                     className={
                       'cell' +
                       (lit ? ' lit' : '') +

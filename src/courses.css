@@ -31,11 +31,44 @@
 }
 .chapters {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: minmax(300px, 31%) minmax(0, 1fr);
+  gap: 22px;
+}
+.chapter-list {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+}
+.chapter-list button {
+  white-space: nowrap;
+  min-height: 58px;
+  padding: 12px 14px;
+  gap: 12px;
+  color: #ccd0d8;
+  border: 1px solid transparent;
+  border-radius: 12px;
+}
+.chapter-list span {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.chapter-list small {
+  margin-left: auto;
+  font-size: 14px;
+  opacity: 0.8;
+}
+.chapter-list button:hover {
+  background: #303136;
+}
+.chapter-list button[aria-pressed='true'] {
+  color: var(--lime);
+  background: #2a3222;
+  border-color: #465535;
 }
 .unit {
-  padding: 24px 22px 16px;
+  display: grid;
+  grid-template-rows: auto repeat(4, 1fr);
+  padding: 28px 26px 14px;
 }
 .unit > .row {
   gap: 17px;
@@ -55,18 +88,18 @@
   height: 58px;
   flex: none;
 }
-.unit:nth-child(2) strong,
-.unit:nth-child(6) strong {
+.unit[data-chapter='2'] strong,
+.unit[data-chapter='6'] strong {
   background: var(--purple);
 }
-.unit:nth-child(3) strong {
+.unit[data-chapter='3'] strong {
   background: #ffb783;
 }
-.unit:nth-child(4) strong {
+.unit[data-chapter='4'] strong {
   background: #7be6c0;
 }
 .unit p {
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.6;
   color: var(--muted);
   margin-top: 5px;
@@ -76,17 +109,18 @@
   align-items: center;
   border-top: 1px solid var(--line);
   gap: 15px;
-  padding: 16px 10px;
-  font-size: 15px;
+  padding: 18px 12px;
+  font-size: 16px;
 }
 .lesson-link b,
-.lesson-link svg {
+.lesson-link svg:last-child {
   font-weight: 500;
   color: #838691;
   width: 22px;
 }
 .lesson-link small {
   margin-left: auto;
+  font-size: 14px;
   color: #a6a9af;
   white-space: nowrap;
 }
@@ -137,12 +171,33 @@
 .lesson-jump {
   display: none;
 }
-.explain {
-  margin-top: 24px;
+.lesson-body summary {
+  list-style: none;
+  cursor: pointer;
+  padding-block: 19px;
+}
+.lesson-body summary > svg,
+.lesson-practice button > svg {
+  color: var(--muted);
+  transition: transform 0.2s;
+}
+.lesson-body details[open] > summary > svg,
+.lesson-practice [aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.lesson-body summary:hover,
+.lesson-body summary:hover > svg,
+.lesson-practice button:hover {
+  color: var(--lime);
+}
+.explain + .explain {
+  border-top: 1px solid var(--line);
 }
 .explain h2 {
-  font-size: 19px;
-  margin-bottom: 10px;
+  font-size: 18px;
+}
+.explain p {
+  margin: -8px 0 22px;
 }
 .explain p,
 .quiz p {
@@ -151,29 +206,38 @@
   line-height: 1.95;
 }
 .lesson-body aside {
-  grid-row: 1/3;
   grid-column: 2;
-  position: sticky;
-  top: 20px;
   scroll-margin-top: 14px;
+  min-width: 0;
 }
-.demo,
-.checklist,
-.quiz {
-  padding: 25px;
+@media (min-height: 850px) and (min-width: 861px) {
+  .lesson-body aside:not(:has(.checklist)) {
+    position: sticky;
+    top: 20px;
+  }
+}
+.demo {
+  padding: 22px;
+}
+.demo > .row {
+  flex-wrap: wrap;
 }
 .demo h2 {
   font-size: 18px;
+  margin-right: auto;
+}
+.demo .lesson-listen {
+  color: var(--lime);
+  margin-right: 10px;
 }
 .demo p,
 .demo-info {
   color: #c2c4cc;
   font-size: 14px;
-  margin-top: 14px;
-  line-height: 1.8;
+  margin-top: 12px;
+  line-height: 1.75;
 }
 .demo-info {
-  font-size: 13px;
   min-height: 25px;
   margin-top: 9px;
   color: #aeb2bb;
@@ -187,15 +251,14 @@
 }
 .lesson-demo .guitar-viewport {
   --g3-min-width: 100%;
-  height: 218px;
+  height: clamp(180px, 23vh, 218px);
   border-radius: 0;
   background: url('./studio.webp') center / cover;
 }
 .lesson-demo .ft-score {
   margin: 8px 0;
 }
-.demo .active,
-.checklist .text-link {
+.demo .active {
   color: var(--lime);
 }
 .lesson-demo .blind {
@@ -210,15 +273,15 @@
     url('./studio.webp') center / cover;
 }
 .demo-actions {
-  margin-top: 17px;
+  margin-top: 13px;
   flex-wrap: wrap;
   gap: 8px;
 }
 .demo-actions .primary,
 .demo-actions .outline {
   padding: 0 13px;
-  min-height: 38px;
-  font-size: 13px;
+  min-height: 40px;
+  font-size: 14px;
 }
 .demo-actions .seg {
   margin-left: auto;
@@ -226,8 +289,30 @@
 .demo-actions .seg button {
   padding: 4px 11px;
 }
-.checklist {
+.lesson-practice {
+  flex-wrap: wrap;
+  padding: 15px 22px;
   border-top: 1px solid var(--line);
+}
+.lesson-practice button {
+  min-height: 40px;
+  font-weight: 600;
+}
+.lesson-practice span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.lesson-practice .outline {
+  border-color: #4a5738;
+  background: #252c20;
+  color: var(--lime);
+}
+.lesson-practice .outline:hover {
+  border-color: var(--lime);
+  background: #333d28;
+}
+.checklist {
+  padding: 0 22px 22px;
 }
 .checklist button {
   display: flex;
@@ -256,27 +341,26 @@
   color: #141512;
   border-color: transparent;
 }
-.checklist a {
-  margin-top: 19px;
-  gap: 7px;
+.quiz {
+  padding-inline: 22px;
+  margin-top: 12px;
+  border-radius: 15px;
 }
-.quiz-label {
-  font-size: 14px;
-  margin-bottom: 10px;
+.quiz[open] {
+  padding-bottom: 16px;
 }
 .quiz-label h3 {
   color: var(--purple);
-  font-size: inherit;
+  margin-right: auto;
 }
-.quiz-label small,
-.checklist small {
+.quiz-label small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 .quiz-label span,
-.checklist .complete {
+.lesson-practice .complete {
   color: var(--lime);
-  font-size: 13px;
+  font-size: 14px;
   gap: 5px;
 }
 .quiz p {
@@ -340,8 +424,9 @@
   }
   .demo,
   .checklist,
+  .lesson-practice,
   .quiz {
-    padding: 20px;
+    padding-inline: 16px;
   }
   .demo-actions .seg button {
     padding: 4px 7px;
@@ -420,20 +505,22 @@
     padding: 2px 6px;
   }
 }
-.lesson-listen {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 10px 12px;
-  background: #ffffff08;
-  border-radius: 10px;
-  color: #d7d5db;
-  font-size: 13px;
-  line-height: 1.65;
-  margin: 6px 0 0;
-}
-.lesson-listen .text-link {
-  flex-shrink: 0;
-  color: var(--lime);
-  font-size: 14px;
+@media (max-height: 840px) {
+  .demo {
+    padding-block: 16px;
+  }
+  .demo p,
+  .lesson-demo,
+  .demo-actions {
+    margin-top: 8px;
+  }
+  .lesson-demo .ft-score {
+    margin-block: 4px;
+  }
+  .demo-info {
+    margin-top: 4px;
+  }
+  .lesson-practice {
+    padding-block: 10px;
+  }
 }

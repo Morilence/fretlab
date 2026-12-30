@@ -5,7 +5,7 @@ const rate = 44100
 const tau = 2 * Math.PI
 
 /** A plucked string. Only the first turn of the waveguide needs additive synthesis. */
-export function stringPCM(midi: number, bass: boolean, stringNumber?: number) {
+export function stringPCM(midi: number, bass: boolean, stringNumber?: number, clean = false) {
   const hz = 440 * 2 ** ((midi - 69) / 12)
   const period = rate / hz
   const delay = Math.floor(period - Math.max(0.5, period * 0.026))
@@ -19,7 +19,8 @@ export function stringPCM(midi: number, bass: boolean, stringNumber?: number) {
     const f = n * hz
     const body = bass ? 1 : 1 + 0.26 / (1 + ((f - 205) / 34) ** 2)
     const amp =
-      (body * Math.sin(Math.PI * n * pick) * Math.exp(-((f / cutoff) ** 2))) / n ** (bass ? 1.7 : 1.19)
+      (body * Math.sin(Math.PI * n * pick) * Math.exp(-((f / cutoff) ** 2))) /
+      n ** (bass ? 1.7 : clean ? 1.5 : 1.19)
     const phase = 1.7 * Math.sin(n * 1.8 + midi)
     const step = (tau * n) / period
     const coefficient = 2 * Math.cos(step)
@@ -54,7 +55,8 @@ export function stringPCM(midi: number, bass: boolean, stringNumber?: number) {
   let noise = 0
   for (let i = 0; i < samples.length; i++) {
     let value = samples[i] * level
-    if (i < rate / 5) {
+    // Keep the random pick noise and 205 Hz body tap out of dictation references.
+    if (!clean && i < rate / 5) {
       const t = i / rate
       noise = noise * 0.55 + (Math.random() - 0.5) * 0.45
       value += noise * (bass ? 0.17 : 0.86) * Math.exp(-100 * t)

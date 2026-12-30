@@ -108,10 +108,11 @@ self.onmessage = async ({
           n.pitchMidi >= (bass ? 28 : 40) &&
           n.pitchMidi <= 88
       )
-      .map(({ pitchMidi, amplitude, startTimeSeconds }) => ({
+      .map(({ pitchMidi, amplitude, startTimeSeconds, durationSeconds }) => ({
         pitchMidi: pitchMidi < 40 ? pitchMidi + 12 : pitchMidi,
         amplitude,
         startTimeSeconds: Math.max(0, startTimeSeconds - pad / 22050),
+        durationSeconds: Math.min(durationSeconds, (data.length + pad) / 22050 - startTimeSeconds),
       }))
     // A weak octave arriving with the fundamental often comes from the
     // same plucked string. Keep equally strong octave pairs intact.
