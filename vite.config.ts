@@ -4,9 +4,31 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   base: './',
-  build: { license: { fileName: 'licenses.md' } },
+  build: {
+    license: { fileName: 'licenses.md' },
+    cssCodeSplit: false,
+    assetsInlineLimit: (path) => /\/(rosewood|maple)\.webp$/.test(path) ? true : undefined,
+  },
   plugins: [
     react(),
+    {
+      // Fetch the instrument alongside the app. Keep engraving and analysis on demand.
+      name: 'preload-studio',
+      apply: 'build',
+      transformIndexHtml(_, { chunk }) {
+        return chunk?.dynamicImports
+          .filter((file) => /\/(Guitar3D|Transcribe)-/.test(file))
+          .map((file) => ({
+            tag: 'link',
+            attrs: {
+              rel: 'modulepreload',
+              href: './' + file,
+              crossorigin: '',
+              fetchpriority: file.includes('Guitar3D') ? 'high' : 'low',
+            },
+          }))
+      },
+    },
     {
       // The main bundle's license report excludes dependencies imported only by workers.
       name: 'audio-worker-notices',
