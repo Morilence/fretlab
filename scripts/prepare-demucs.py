@@ -1,4 +1,6 @@
 """Build FretLab's browser model from the pinned HTDemucs 6s ONNX export."""
+import gzip
+import json
 from hashlib import sha256
 from pathlib import Path
 from subprocess import run
@@ -8,7 +10,9 @@ import onnx
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "htdemucs-6s-v1.onnx"
 SOURCE = ROOT / "node_modules" / ".cache" / "fretlab" / NAME
-TARGET = ROOT / "public" / "models" / NAME
+TARGET = SOURCE.with_suffix(".browser.onnx")
+ASSETS = ROOT / "public" / "models" / "htdemucs-6s-v1"
+WASM = ROOT / "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm"
 URL = (
     "https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/"
     "49df9b6989cf2150840ea65b0bef77a2e471b678/htdemucs_6s_fp16weights.onnx"
@@ -73,5 +77,20 @@ def prepare():
         raise ValueError("Unexpected browser graph. Check the pinned ONNX version and outputs.")
 
 
+def pack(path):
+    # Small, immutable files let the browser reuse completed downloads after a retry.
+    data = gzip.compress(path.read_bytes(), compresslevel=5, mtime=0)
+    names = []
+    for i in range(0, len(data), 1024 * 1024):
+        part = data[i:i + 1024 * 1024]
+        name = sha256(part).hexdigest()[:20] + ".bin"
+        (ASSETS / name).write_bytes(part)
+        names.append(name)
+    return {"parts": names, "size": len(data)}
+
+
 if __name__ == "__main__":
     prepare()
+    ASSETS.mkdir(parents=True, exist_ok=True)
+    manifest = {"model": pack(TARGET), "runtime": pack(WASM)}
+    (ASSETS / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")

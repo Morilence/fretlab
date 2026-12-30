@@ -47,7 +47,7 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
           const channel = buffer.getChannelData(c % buffer.numberOfChannels)
           stereo.set(channel.subarray(index * stride, index * stride + frame), c * frame)
         }
-        worker.postMessage({ stereo, url: new URL('models/htdemucs-6s-v1.onnx', document.baseURI).href }, [
+        worker.postMessage({ stereo, url: new URL('models/htdemucs-6s-v1/', document.baseURI).href }, [
           stereo.buffer,
         ])
       }

@@ -63,7 +63,7 @@ python scripts/prepare-demucs.py
 npm run dev
 ```
 
-构建命令为 `npm run build`，使用 `npm run preview` 预览。通过 HTTP 服务提供整个 `dist/` 目录。GitHub Actions 在构建时下载固定版本的 [StemSplit ONNX 导出](https://huggingface.co/StemSplitio/htdemucs-6s-onnx)，校验 SHA-256 并将逆短时傅里叶变换移至 fft.js。分轨时浏览器从站点加载约 89 MB 的模型以及推理运行时，Web Worker 优先使用 WebGPU，不可用时尝试 WebAssembly。7.8 秒的立体声分轨窗口相互重叠约 25%，交叠部分淡入淡出。音高识别以 25 秒为一段，两侧各留最多 1.5 秒上下文，整曲统一测速、排谱与选指法。
+构建命令为 `npm run build`，使用 `npm run preview` 预览。通过 HTTP 服务提供整个 `dist/` 目录。GitHub Actions 在构建时下载固定版本的 [StemSplit ONNX 导出](https://huggingface.co/StemSplitio/htdemucs-6s-onnx)，校验 SHA-256 并将逆短时傅里叶变换移至 fft.js。模型与推理运行时压缩后共约 89 MB，以 1 MiB 为一块并发下载。网络中断时单块自动重试，重新分轨可复用浏览器已缓存的块。Web Worker 优先使用 WebGPU，不可用时尝试 WebAssembly。7.8 秒的立体声分轨窗口相互重叠约 25%，交叠部分淡入淡出。音高识别以 25 秒为一段，两侧各留最多 1.5 秒上下文，整曲统一测速、排谱与选指法。
 
 ## 发布到 GitHub Pages
 

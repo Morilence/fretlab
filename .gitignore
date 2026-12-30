@@ -9,3 +9,4 @@ dist
 *.pem
 *.key
 public/models/*.onnx
+public/models/htdemucs-6s-v1/

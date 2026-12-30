@@ -1,37 +1,59 @@
 import * as ort from 'onnxruntime-web/webgpu'
-import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
 import { restoreStems } from './restoreStems'
 
 ort.env.wasm.numThreads = 1
-ort.env.wasm.wasmPaths = { wasm: new URL(wasm, self.location.href).href }
 ort.env.webgpu.powerPreference = 'high-performance'
 ort.env.logLevel = 'error'
 let session: ort.InferenceSession | undefined
 let model: Uint8Array | undefined
 let gpu = 'gpu' in navigator
 
+type Package = { parts: string[]; size: number }
+
+async function download(url: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(url, {
+        cache: attempt ? 'reload' : 'force-cache',
+        signal: AbortSignal.timeout(60000),
+      })
+      if (response.ok) return await response.arrayBuffer()
+    } catch {
+      // A stalled part can be retried without discarding the others.
+    }
+    if (attempt === 2) throw new Error('六轨模型下载中断。请检查网络，点击「自动分轨」重试。')
+  }
+}
+
 async function load(url: string) {
   const report = (progress: number, phase: string) => self.postMessage({ progress, phase })
-  report(0, '正在加载六轨模型 · 首次约 89 MB')
-  const response = await fetch(url, { cache: 'force-cache' })
-  if (!response.ok || !response.body) throw new Error('无法下载六轨模型，请检查网络后重试。')
-  const reader = response.body.getReader()
-  const bytes = new Uint8Array(89232047)
-  let offset = 0
-  let last = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    bytes.set(value, offset)
-    offset += value.length
-    const mb = Math.floor(offset / 1e6)
-    if (mb > last) {
-      last = mb
-      report(Math.floor((9 * offset) / bytes.length), '加载六轨模型 · ' + mb + ' / 89 MB')
+  report(0, '正在加载六轨模型与推理引擎 · 首次约 89 MB')
+  const manifest: { model: Package; runtime: Package } = JSON.parse(
+    new TextDecoder().decode(await download(url + 'manifest.json'))
+  )
+  const total = manifest.model.size + manifest.runtime.size
+  let loaded = 0
+  async function unpack({ parts }: Package) {
+    const chunks: ArrayBuffer[] = []
+    let next = 0
+    async function read() {
+      while (next < parts.length) {
+        const index = next++
+        const data = await download(url + parts[index])
+        chunks[index] = data
+        loaded += data.byteLength
+        report(
+          Math.floor((9 * loaded) / total),
+          '加载模型与引擎 · ' + Math.round(loaded / 1e6) + ' / ' + Math.round(total / 1e6) + ' MB'
+        )
+      }
     }
+    await Promise.all(Array.from({ length: 5 }, read))
+    const stream = new Blob(chunks).stream().pipeThrough(new DecompressionStream('gzip'))
+    return new Response(stream).arrayBuffer()
   }
-  if (offset !== bytes.length) throw new Error('六轨模型不完整，请重试。')
-  model = bytes
+  ort.env.wasm.wasmBinary = await unpack(manifest.runtime)
+  model = new Uint8Array(await unpack(manifest.model))
 }
 
 async function create() {
