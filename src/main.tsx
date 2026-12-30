@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import {
@@ -7,9 +7,11 @@ import {
   ArrowUpRight,
   BookOpen,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock3,
   Flame,
+  Guitar,
   Menu,
   Upload,
   PencilLine,
@@ -23,9 +25,9 @@ import {
 } from 'lucide-react'
 import './tokens.css'
 import './style.css'
-import { audio } from './audio'
-import { dayKey, pad, read, save, shiftDate, touchPractice, useSaved } from './music'
-import { Modal, Sticker } from './ui'
+import { audio, type GuitarKind } from './audio'
+import { dayKey, GuitarContext, pad, read, save, shiftDate, strings, touchPractice, useSaved } from './music'
+import { Modal, PlayIcon, Sticker } from './ui'
 import Lab from './Board'
 import Studio from './Studio'
 import cat from './rockcat.webp'
@@ -66,11 +68,107 @@ function Brand() {
   )
 }
 
-function Header({ page, profile }: { page: string; profile: () => void }) {
+function GuitarPicker({
+  open,
+  toggle,
+  change,
+}: {
+  open: boolean
+  toggle: () => void
+  change: (kind: GuitarKind) => void
+}) {
+  const guitar = useContext(GuitarContext)
+  const [drive, setDrive] = useSaved('drive', 65)
+  const [sustain, setSustain] = useSaved('sustain', 5.5)
+  const [preview, setPreview] = useState<AudioBufferSourceNode>()
+  useEffect(() => {
+    audio.setGuitar(guitar, drive / 100, sustain)
+  }, [guitar, drive, sustain])
+
+  function listen() {
+    if (preview) {
+      audio.release(preview)
+      return
+    }
+    const source = audio.pluck(strings[4], 5)
+    setPreview(source)
+    source.addEventListener('ended', () => setPreview(undefined))
+  }
+
+  return (
+    <div className="guitar-picker">
+      <button className="guitar-choice row" aria-expanded={open} onClick={toggle} title="切换吉他与音色">
+        {guitar === 'electric' ? <Zap /> : <Guitar />}
+        {guitar === 'electric' ? '电吉他' : '钢弦木吉他'}
+        <ChevronDown />
+      </button>
+      {open && (
+        <div className="guitar-menu panel">
+          <div className="seg">
+            <button
+              className={guitar === 'acoustic' ? 'on' : ''}
+              aria-pressed={guitar === 'acoustic'}
+              onClick={() => change('acoustic')}
+            >
+              <Guitar />
+              钢弦木吉他
+            </button>
+            <button
+              className={guitar === 'electric' ? 'on' : ''}
+              aria-pressed={guitar === 'electric'}
+              onClick={() => change('electric')}
+            >
+              <Zap />
+              电吉他
+            </button>
+          </div>
+          {guitar === 'electric' && (
+            <>
+              <label>
+                失真
+                <input
+                  aria-label="失真"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={drive}
+                  onChange={(e) => setDrive(e.target.valueAsNumber)}
+                />
+                <output>{drive}%</output>
+              </label>
+              <label title="自由拨弦的延音时长，播放练习时按谱面节奏收音">
+                延音
+                <input
+                  aria-label="延音"
+                  type="range"
+                  min="1"
+                  max="7"
+                  step="0.5"
+                  value={sustain}
+                  onChange={(e) => setSustain(e.target.valueAsNumber)}
+                />
+                <output>{sustain.toFixed(1)} 秒</output>
+              </label>
+            </>
+          )}
+          <div className="row spaced">
+            <span className="muted">5 弦空弦 · A2</span>
+            <button className="outline" onClick={listen}>
+              <PlayIcon active={!!preview} />
+              {preview ? '停止' : '试听'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Header({ page, changeGuitar }: { page: string; changeGuitar: (kind: GuitarKind) => void }) {
   const [open, setOpen] = useState(false)
   const [volume, setVolume] = useSaved('volume', 0.8)
   const [audible, rememberVolume] = useSaved('audible', 0.8)
-  const [showVolume, toggle] = useState(false)
+  const [popup, toggle] = useState<'volume' | 'guitar' | false>(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const dismiss = () => {
@@ -128,17 +226,25 @@ function Header({ page, profile }: { page: string; profile: () => void }) {
           ))}
         </nav>
         <div className="row head-actions">
+          <GuitarPicker
+            open={popup === 'guitar'}
+            toggle={() => {
+              toggle(popup === 'guitar' ? false : 'guitar')
+              setOpen(false)
+            }}
+            change={changeGuitar}
+          />
           <button
             className="icon volume"
             aria-label="音量设置"
             onClick={() => {
-              toggle(!showVolume)
+              toggle(popup === 'volume' ? false : 'volume')
               setOpen(false)
             }}
           >
             <Icon size={22} />
           </button>
-          {showVolume && (
+          {popup === 'volume' && (
             <div className="vol-box row panel">
               <button
                 className="icon"
@@ -159,18 +265,6 @@ function Header({ page, profile }: { page: string; profile: () => void }) {
               <small>{Math.round(volume * 100)}%</small>
             </div>
           )}
-          <i />
-          <button
-            className="avatar"
-            aria-label="我的练习记录"
-            onClick={() => {
-              profile()
-              toggle(false)
-              setOpen(false)
-            }}
-          >
-            <img src={cat} alt="" />
-          </button>
           <button
             className="icon menu"
             aria-label="导航菜单"
@@ -375,6 +469,7 @@ function Home({
 }
 
 function App() {
+  const [guitar, changeGuitar] = useSaved<GuitarKind>('guitar', 'acoustic')
   const [route, setRoute] = useState(location.hash)
   const [path, query] = route.split('?')
   const [, id, sub] = path.split('/')
@@ -422,8 +517,8 @@ function App() {
     }
   }, [index, setLast])
   return (
-    <>
-      <Header page={page} profile={profile} />
+    <GuitarContext.Provider value={guitar}>
+      <Header page={page} changeGuitar={changeGuitar} />
       <main className="wrap" key={route}>
         {page === 'home' && lab && lesson === undefined && (
           <div className="lesson-return">
@@ -483,7 +578,7 @@ function App() {
         </button>
       </footer>
       {profileOpen && (
-        <Modal title="我的练习记录" close={() => showProfile(false)}>
+        <Modal title="本机练习记录" close={() => showProfile(false)}>
           <div className="stats">
             <div>
               <strong>{Math.floor(Object.values(log).reduce((a, b) => a + b, 0) / 60)}</strong>
@@ -530,7 +625,7 @@ function App() {
           </button>
         </Modal>
       )}
-    </>
+    </GuitarContext.Provider>
   )
 }
 createRoot(document.getElementById('root')!).render(<App />)

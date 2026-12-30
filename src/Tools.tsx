@@ -507,7 +507,7 @@ function Tuner() {
     ignoreUntil.current = performance.now() + (detune ? 2950 : 2250)
     setReading(null)
     start(detune ? 2 : 1, detune ? 1.4 : 2.1, (i, at) =>
-      audio.note(target + (i === 0 ? detune / 100 : 0), at, detune ? 1.2 : 2, 0.86, index + 1)
+      audio.note(target + (i === 0 ? detune / 100 : 0), at, detune ? 1.2 : 2, 0.86, index + 1, 'reference')
     )
   }
 

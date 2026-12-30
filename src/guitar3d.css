@@ -9,6 +9,7 @@
   touch-action: pan-x;
 }
 .g3-view {
+  overflow: clip;
   isolation: isolate;
   position: relative;
   width: 100%;
@@ -122,20 +123,23 @@
   inset: 0;
   pointer-events: none;
 }
+.g3-view[data-overview] .g3-scale {
+  display: none;
+}
 .g3-scale > div {
   color: #dad9d7;
   transform: translate(-50%, -50%);
   position: absolute;
   font-weight: 500;
   white-space: nowrap;
-  font-size: var(--g3-fret);
+  font-size: var(--text-sm);
   text-shadow:
     0 1px 3px #000,
     0 0 6px #000;
 }
 .g3-scale > div:first-child {
   color: #b5b2af;
-  font-size: max(11px, 0.84 * var(--g3-fret));
+  font-size: var(--text-xs);
 }
 .g3-scale > div.g3-fret-active {
   color: var(--lime);

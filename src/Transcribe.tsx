@@ -118,7 +118,7 @@ function makeExercise(exercise: Exercise) {
     if (!group.length) return
     const voices = group.map(([s, f]) => {
       const key = s + '-' + f
-      if (!notes.has(key)) notes.set(key, stringPCM(tuning[s - 1] + f, false, s, true))
+      if (!notes.has(key)) notes.set(key, stringPCM(tuning[s - 1] + f, 'reference', s))
       return notes.get(key)!
     })
     const start = Math.round(i * slot)
@@ -590,7 +590,8 @@ function Session({
               at + i * 0.022,
               (length * 6.5) / speed,
               0.42 / Math.sqrt(voicing.length),
-              s
+              s,
+              'acoustic'
             )
           )
         }
@@ -670,7 +671,7 @@ function Session({
     edit(next, move && !end ? index + stride : index, end, bpm, lengths)
     if (fret !== null && pickedString === undefined) {
       audio.unlock()
-      audio.note(tuning[stringIndex] + fret, undefined, undefined, undefined, stringIndex + 1)
+      audio.pluck(tuning[stringIndex] + fret, stringIndex + 1)
     }
   }
 
@@ -1052,7 +1053,7 @@ function Session({
           </div>
         )}
         {playView ? (
-          <div className="tr-performance" data-fit={frets <= 12}>
+          <div className="tr-performance">
             {!echoPlayback && (
               <div className="tr-head">
                 <div className="tr-pager">
@@ -1103,6 +1104,7 @@ function Session({
               mode={13}
               frets={frets}
               positions={positions}
+              playing={playing !== null}
               active={tab[onset].map(([s, f]) => ({
                 s: s - 1,
                 f,

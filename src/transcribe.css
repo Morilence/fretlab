@@ -844,9 +844,6 @@
   min-width: 0;
   height: var(--demo-height);
 }
-.tr-performance[data-fit='true'] > .guitar-viewport {
-  --g3-min-width: 100%;
-}
 @media (max-width: 640px) {
   .tr-analyze {
     padding: var(--space-3);

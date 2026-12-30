@@ -1,4 +1,4 @@
-import { lazy, Suspense, type CSSProperties, useEffect, useState, useRef } from 'react'
+import { lazy, Suspense, type CSSProperties, useContext, useEffect, useState, useRef } from 'react'
 import {
   CircleHelp,
   Crosshair,
@@ -13,6 +13,7 @@ import {
 import { audio } from './audio'
 import {
   degrees,
+  GuitarContext,
   hz,
   names,
   pitch,
@@ -42,6 +43,7 @@ type BoardProps = {
   hidden?: boolean
   targetString?: number
   follow?: boolean
+  playing?: boolean
   overview?: boolean
   positions?: Spot[]
   flat?: boolean
@@ -49,9 +51,11 @@ type BoardProps = {
 }
 
 export function Board(props: BoardProps) {
-  const { root, mode, active = [], numbered, hidden, frets = 12, positions, overview = false, follow } = props
+  const { root, mode, active = [], numbered, hidden, positions, overview = false, playing } = props
+  const guitar = useContext(GuitarContext)
   const [unavailable, fallback] = useState(false)
   if (hidden || unavailable || props.flat) return <FlatBoard {...props} />
+  const frets = Math.max(guitar === 'acoustic' ? 20 : 22, props.frets ?? 0, ...active.map((p) => p.f))
   const markers = strings.flatMap((base, s) =>
     Array.from({ length: frets + 1 }, (_, f) => {
       const interval = (base + f - root) % 12
@@ -70,12 +74,12 @@ export function Board(props: BoardProps) {
     <div className="guitar-viewport">
       <Suspense fallback={<div className="instrument-loading">正在加载指板…</div>}>
         <Guitar3D
-          {...{ frets, overview, markers, active, follow }}
+          {...{ guitar, frets, overview, markers, active, playing }}
           target={props.target}
           onPick={(spot) => {
             touchPractice()
             props.onPick?.(spot)
-            audio.note(strings[spot.s] + spot.f, undefined, 2, 0.86, spot.s + 1)
+            audio.pluck(strings[spot.s] + spot.f, spot.s + 1)
           }}
           onUnavailable={() => {
             fallback(true)
@@ -121,7 +125,7 @@ function FlatBoard({
   const play = (s: number, f: number) => {
     touchPractice()
     onPick?.({ s, f })
-    audio.note(strings[s] + f, undefined, 2, 0.86, s + 1)
+    audio.pluck(strings[s] + f, s + 1)
     setHit({ s, f })
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setHit(undefined), 580)
@@ -375,6 +379,7 @@ export default function Lab({ lesson, challengeOpen = false }: { lesson?: number
             {lesson !== undefined && tasks[lesson] && <p className="board-task">{tasks[lesson]}</p>}
             <Board
               follow
+              playing={t.playing}
               flat={mode === 13 && !expanded}
               frets={frets}
               root={root}
@@ -396,8 +401,8 @@ export default function Lab({ lesson, challengeOpen = false }: { lesson?: number
                   </>
                 ) : (
                   <>
-                    <Volume2 size={16} /> <span className="desk-instruction">点击指板上的任意位置试听</span>
-                    <span className="touch-instruction">点按试听 · 左右滑动查看 {frets} 品</span>
+                    <Volume2 size={16} /> <span className="desk-instruction">点琴弦试听，拖动空白处换把位</span>
+                    <span className="touch-instruction">点按试听 · 左右滑动查看高把位</span>
                   </>
                 )}
               </div>

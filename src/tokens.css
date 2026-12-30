@@ -53,7 +53,7 @@
   /* Keep the score and the player within reach on short desktop windows. */
   --stage-height: clamp(252px, 34svh, 316px);
   --board-height: clamp(220px, 31svh, 304px);
-  --demo-height: clamp(180px, 23svh, 218px);
+  --demo-height: 224px;
 }
 
 @media (max-height: 820px) {

@@ -245,27 +245,86 @@ nav a.active:after {
   margin-left: var(--space-4);
   position: relative;
 }
-.head-actions > i {
-  height: 16px;
-  width: 1px;
-  background: #36373c;
-}
-.avatar {
-  width: var(--control-sm);
-  height: var(--control-sm);
-  border-radius: 50%;
-  background: var(--purple);
-  overflow: hidden;
+.guitar-picker {
   position: relative;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
 }
-.avatar img {
-  width: 169%;
+.guitar-choice {
+  min-width: 132px;
+  min-height: var(--control-sm);
+  padding-inline: var(--space-3) var(--space-2);
+  color: #e4e4e6;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.guitar-choice:hover,
+.guitar-choice[aria-expanded='true'] {
+  background: #29292c;
+  border-color: #505055;
+}
+.guitar-picker svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+.guitar-choice svg:first-child {
+  color: #f6c88a;
+}
+.guitar-choice .lucide-zap:first-child {
+  color: var(--lime);
+}
+.guitar-choice svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  width: 14px;
+}
+.guitar-choice[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.guitar-menu {
   position: absolute;
-  top: 5%;
-  left: 0;
-  transform: rotate(-10deg);
+  top: calc(100% + var(--space-3));
+  right: 0;
+  width: 300px;
+  padding: var(--space-4);
+  display: grid;
+  gap: var(--space-4);
+  background: #202023;
+  box-shadow: 0 12px 36px #0008;
 }
-.avatar:hover,
+.guitar-menu .seg button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+}
+.guitar-menu .seg .on {
+  color: var(--lime);
+  background: #303429;
+}
+.guitar-menu label {
+  display: grid;
+  align-items: center;
+  gap: var(--space-3);
+  grid-template-columns: auto 1fr 42px;
+}
+.guitar-menu output {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.guitar-menu input {
+  width: 100%;
+  cursor: pointer;
+  margin: 0;
+}
+.guitar-menu .outline {
+  min-height: var(--control-sm);
+  padding-inline: var(--space-3);
+}
 .hero-cta:hover,
 .primary:not(:disabled):hover,
 .quick-link:hover {
@@ -276,8 +335,8 @@ nav a.active:after {
 }
 .vol-box {
   position: absolute;
-  top: 42px;
-  right: 42px;
+  top: calc(100% + var(--space-3));
+  right: 0;
   font-variant-numeric: tabular-nums;
   padding: var(--space-3) var(--space-4);
   background: #25262b;
@@ -902,21 +961,11 @@ dialog::backdrop {
   .brand strong {
     font-size: 24px;
   }
-  .avatar {
-    width: 32px;
-    height: 32px;
-  }
-  .head-actions > i {
-    display: none;
-  }
   .head-actions {
     gap: 13px;
   }
   .heading {
     height: 60px;
-  }
-  .vol-box {
-    right: 0;
   }
   main.wrap {
     padding-top: 15px;
@@ -1125,7 +1174,6 @@ dialog::backdrop {
   .time:before {
     margin-right: 3px;
   }
-  .avatar,
   .menu,
   .volume {
     min-height: 36px;

@@ -186,8 +186,11 @@ export default function Studio({ lesson }: { lesson: number }) {
       stop(i)
       if (listen) {
         const group = groups[i]
-        if (group.length === 1) highlight({ s: group[0][0] - 1, f: group[0][1] })
-        pluck(i, audio.now() + 0.02)
+        if (group.length === 1) {
+          const [[s, f]] = group
+          highlight({ s: s - 1, f })
+          audio.pluck(strings[s - 1] + f, s)
+        } else pluck(i, audio.now() + 0.02)
       }
     }
   }
@@ -313,6 +316,7 @@ export default function Studio({ lesson }: { lesson: number }) {
       <div className="stage">
         <Board
           {...{ root, mode, active, numbered, overview, frets, positions }}
+          playing={t.playing || coach}
           follow
           onPick={playNote}
           onUnavailable={() => unavailable(true)}

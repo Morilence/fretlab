@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { audio } from './audio'
+import { createContext, useCallback, useEffect, useRef, useState } from 'react'
+import { audio, type GuitarKind } from './audio'
 
+export const GuitarContext = createContext<GuitarKind>('acoustic')
 export const strings = [64, 59, 55, 50, 45, 40]
 export const echoFrets = [0, 1, 3, 5, 6, 8]
 // A short downstroke separates adjacent strings without changing the written beat.
@@ -133,6 +134,13 @@ export function useTransport() {
   return { pos, step, playing: pos >= 0, start, stop }
 }
 
-export function strum(notes: number[], at = audio.now() + 0.04, duration = 2, level = 0.65, spread = 0.026) {
-  notes.forEach((n, i) => audio.note(n, at + spread * i, duration, level))
+export function strum(
+  notes: number[],
+  at = audio.now() + 0.04,
+  duration = 2,
+  level = 0.65,
+  spread = 0.026,
+  guitar?: GuitarKind
+) {
+  notes.forEach((n, i) => audio.note(n, at + spread * i, duration, level, undefined, guitar))
 }

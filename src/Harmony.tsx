@@ -113,7 +113,7 @@ export default function Harmony({ model, quarters, active, onSelect, onStop }: P
     audio.unlock()
     const at = audio.now() + 0.04
     choice.voicing.forEach(([s, f], i) =>
-      audio.note(strings[s - 1] + f, at + i * 0.034, 1.55, 0.7 / Math.sqrt(choice.voicing.length), s)
+      audio.note(strings[s - 1] + f, at + i * 0.034, 1.55, 0.7 / Math.sqrt(choice.voicing.length), s, 'acoustic')
     )
     if (index !== undefined) audio.note(top[index], at + 0.23, 1.35, 0.86)
   }

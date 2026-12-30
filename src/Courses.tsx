@@ -219,6 +219,7 @@ function Demo({ index }: { index: number }) {
               positions={positions}
               frets={Math.max(8, ...positions.map((p) => p.f))}
               active={sounding}
+              playing={t.playing}
               follow
               onPick={(spot) => {
                 if (t.playing) t.stop()

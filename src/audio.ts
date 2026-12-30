@@ -1,26 +1,34 @@
 type Drum = 'kick' | 'snare' | 'hat' | 'click' | 'accent'
-type StringSound = 'guitar' | 'bass'
+export type GuitarKind = 'acoustic' | 'electric'
+type StringSound = GuitarKind | 'bass' | 'reference'
 
 const rate = 44100
 const tau = 2 * Math.PI
 
 /** A plucked string. Only the first turn of the waveguide needs additive synthesis. */
-export function stringPCM(midi: number, bass: boolean, stringNumber?: number, clean = false) {
+export function stringPCM(midi: number, kind: StringSound, stringNumber?: number) {
+  const bass = kind === 'bass'
+  const clean = kind === 'reference'
+  const electric = kind === 'electric'
   const hz = 440 * 2 ** ((midi - 69) / 12)
   const period = rate / hz
-  const delay = Math.floor(period - Math.max(0.5, period * 0.026))
-  const samples = new Float32Array(rate * (bass ? 5 : 4))
+  const delay = Math.floor(period - Math.max(0.5, period * (electric ? 0.004 : 0.026)))
+  const samples = new Float32Array(rate * (electric ? 7.5 : bass ? 5 : 4))
   // A thicker string at the same pitch gives a rounder attack and fewer high partials.
   const gauge = stringNumber ? (stringNumber - 1) / 5 : 0.4
-  const pick = bass ? 0.225 : 0.117 + 0.12 * gauge + 0.02 * Math.sin(midi)
-  const cutoff = bass ? 3200 : 11600 - 6000 * gauge
+  const pick = bass ? 0.225 : electric ? 0.145 + 0.05 * gauge : 0.117 + 0.12 * gauge + 0.02 * Math.sin(midi)
+  const cutoff = bass ? 3200 : electric ? 5400 : 11600 - 6000 * gauge
   let energy = 0
   for (let n = 1; n <= 64 && (n === 1 || n * hz < cutoff); n++) {
     const f = n * hz
-    const body = bass ? 1 : 1 + 0.26 / (1 + ((f - 205) / 34) ** 2)
+    // A magnetic pickup samples the string near the bridge. The soundboard
+    // instead reinforces the air and top resonances of the acoustic guitar.
+    const body = electric
+      ? 0.25 + 0.75 * Math.abs(Math.sin(Math.PI * n * (0.075 + 0.018 * gauge)))
+      : bass ? 1 : 1 + 0.26 / (1 + ((f - 205) / 34) ** 2)
     const amp =
       (body * Math.sin(Math.PI * n * pick) * Math.exp(-((f / cutoff) ** 2))) /
-      n ** (bass ? 1.7 : clean ? 1.5 : 1.19)
+      n ** (bass ? 1.7 : clean ? 1.5 : electric ? 1.42 : 1.19)
     const phase = 1.7 * Math.sin(n * 1.8 + midi)
     const step = (tau * n) / period
     const coefficient = 2 * Math.cos(step)
@@ -38,9 +46,9 @@ export function stringPCM(midi: number, bass: boolean, stringNumber?: number, cl
   // The all-pass handles fractional delay and slight string dispersion.
   // The short pitch overshoot models extra tension at the instant of plucking.
   const fraction = period - delay
-  let bend = period * (bass ? 0.001 : 0.004)
-  const damping = Math.min(0.41, (bass ? 72 : 61 + 58 * gauge) / hz)
-  const decay = (bass ? 1.15 : 0.85) * (110 / hz) ** 0.22
+  let bend = period * (bass ? 0.001 : electric ? 0.002 : 0.004)
+  const damping = Math.min(0.41, (bass ? 72 : electric ? 10 + 6 * gauge : 61 + 58 * gauge) / hz)
+  const decay = electric ? 1.85 * (110 / hz) ** 0.1 : (bass ? 1.15 : 0.85) * (110 / hz) ** 0.22
   const loss = Math.exp(-1 / (decay * hz))
   let previous = samples[0]
   for (let i = delay + 1, j = 1; i < samples.length; i++, j++) {
@@ -59,15 +67,15 @@ export function stringPCM(midi: number, bass: boolean, stringNumber?: number, cl
     if (!clean && i < rate / 5) {
       const t = i / rate
       noise = noise * 0.55 + (Math.random() - 0.5) * 0.45
-      value += noise * (bass ? 0.17 : 0.86) * Math.exp(-100 * t)
-      if (!bass) {
+      value += noise * (bass ? 0.17 : electric ? 0.32 : 0.86) * Math.exp(-100 * t)
+      if (kind === 'acoustic') {
         const body = Math.sin(tau * 102 * t) + Math.sin(tau * 205 * t) + 0.5 * Math.sin(tau * 410 * t)
         value += 0.051 * body * Math.exp(-33 * t)
       }
     }
     samples[i] = value * Math.min(1, i / 59, (samples.length - i) / 3000)
   }
-  if (!bass) {
+  if (!bass && !electric) {
     // Sparse early reflections, baked into the sample to keep polyphony cheap.
     for (let i = 1931; i < samples.length; i++) {
       samples[i] += 0.085 * samples[i - 481] - 0.085 * samples[i - 1337] + 0.094 * samples[i - 1931]
@@ -100,11 +108,58 @@ function drumPCM(kind: Drum) {
   return samples
 }
 
+// The strings share the overdrive stage, so a chord can push it harder than
+// one note. Keep drums, backing bass and the tuning reference on the dry bus.
+function createAmp(ctx: AudioContext, output: AudioNode, amount: number) {
+  function filter(type: BiquadFilterType, frequency: number, q: number, gain = 0) {
+    const node = ctx.createBiquadFilter()
+    node.type = type
+    node.frequency.value = frequency
+    node.Q.value = q
+    node.gain.value = gain
+    return node
+  }
+  const input = filter('highpass', 80, -3)
+  const drive = ctx.createGain()
+  const saturation = ctx.createWaveShaper()
+  saturation.oversample = '4x'
+  saturation.curve = Float32Array.from({ length: 4097 }, (_, i) =>
+    Math.tanh(3 * (i / 2048 - 1) + 0.11) - Math.tanh(0.11)
+  )
+  const trim = ctx.createGain()
+  input
+    .connect(filter('lowshelf', 285, 0, -4))
+    .connect(filter('peaking', 980, 0.7, 3))
+    .connect(drive)
+    .connect(saturation)
+    .connect(filter('highpass', 72, -3))
+    .connect(filter('peaking', 135, 0.9, 2.8))
+    .connect(filter('peaking', 2300, 1.3, 2))
+    .connect(filter('lowpass', 4100, -3))
+    .connect(filter('lowpass', 4700, -3))
+    .connect(trim)
+    .connect(output)
+  function setDrive(value: number, initial = false) {
+    const gain = 1 + 50 * value ** 2
+    // Start with matched gain and trim, then smooth slider changes.
+    const smoothing = initial ? 0 : 0.008
+    drive.gain.setTargetAtTime(gain / 3, ctx.currentTime, smoothing)
+    trim.gain.setTargetAtTime(0.17 + 0.88 / gain, ctx.currentTime, smoothing)
+  }
+  setDrive(amount, true)
+  return { input, setDrive }
+}
+
 class Instruments {
   private context?: AudioContext
   private input!: GainNode
   private master!: GainNode
   private volume = 0.8
+  private guitar: GuitarKind = 'acoustic'
+  private amp?: ReturnType<typeof createAmp>
+  private drive = 0.65
+  private sustain = 5.5
+  private ringing = new Map<number, AudioBufferSourceNode>()
   private buffers = new Map<string, AudioBuffer>()
   private voices = new Map<AudioBufferSourceNode, GainNode>()
 
@@ -137,8 +192,37 @@ class Instruments {
     if (this.context) this.master.gain.setTargetAtTime(this.volume, this.context.currentTime, 0.01)
   }
 
-  note(midi: number, at?: number, duration = 2, velocity = 0.86, stringNumber?: number) {
-    this.play('guitar', midi, at, duration, velocity, stringNumber)
+  setGuitar(guitar: GuitarKind, drive: number, sustain: number) {
+    if (this.guitar !== guitar) {
+      for (const source of this.ringing.values()) this.release(source)
+      this.ringing.clear()
+    }
+    this.guitar = guitar
+    this.drive = drive
+    this.sustain = sustain
+    this.amp?.setDrive(drive, !this.voices.size)
+  }
+
+  // Free playing lets other strings ring. Sequenced notes use their written
+  // lengths and can belong to independent melody and accompaniment tracks.
+  pluck(midi: number, stringNumber: number) {
+    const prior = this.ringing.get(stringNumber)
+    if (prior) this.release(prior)
+    const length = this.guitar === 'electric' ? this.sustain : 3.6
+    const source = this.play(this.guitar, midi, undefined, length, 0.86, stringNumber, true)
+    this.ringing.set(stringNumber, source)
+    return source
+  }
+
+  note(
+    midi: number,
+    at?: number,
+    duration = 2,
+    velocity = 0.86,
+    stringNumber?: number,
+    kind: StringSound = this.guitar
+  ) {
+    this.play(kind, midi, at, duration, velocity, stringNumber)
   }
 
   bass(midi: number, at?: number, duration = 2, velocity = 0.86) {
@@ -149,15 +233,19 @@ class Instruments {
     this.play(kind, 0, at, 1, velocity)
   }
 
+  release(source: AudioBufferSourceNode) {
+    const envelope = this.voices.get(source)
+    if (!envelope) return
+    const now = this.context!.currentTime
+    envelope.gain.cancelScheduledValues(now)
+    envelope.gain.setTargetAtTime(0, now, 0.003)
+    source.stop(now + 0.018)
+    this.voices.delete(source)
+  }
+
   stop() {
-    if (!this.context) return
-    const now = this.context.currentTime
-    for (const [source, envelope] of this.voices) {
-      envelope.gain.cancelScheduledValues(now)
-      envelope.gain.setTargetAtTime(0, now, 0.003)
-      source.stop(now + 0.018)
-    }
-    this.voices.clear()
+    this.ringing.clear()
+    for (const source of this.voices.keys()) this.release(source)
   }
 
   private play(
@@ -166,7 +254,8 @@ class Instruments {
     at: number | undefined,
     duration: number,
     velocity: number,
-    stringNumber?: number
+    stringNumber?: number,
+    letRing = false
   ) {
     this.unlock()
     const ctx = this.context!
@@ -174,7 +263,9 @@ class Instruments {
     let buffer = this.buffers.get(key)
     if (!buffer) {
       const samples =
-        kind === 'guitar' || kind === 'bass' ? stringPCM(midi, kind === 'bass', stringNumber) : drumPCM(kind)
+        kind === 'acoustic' || kind === 'electric' || kind === 'reference' || kind === 'bass'
+          ? stringPCM(midi, kind, stringNumber)
+          : drumPCM(kind)
       buffer = ctx.createBuffer(1, samples.length, rate)
       buffer.getChannelData(0).set(samples)
       if (this.buffers.size >= 40) this.buffers.delete(this.buffers.keys().next().value!)
@@ -183,19 +274,25 @@ class Instruments {
     const source = ctx.createBufferSource()
     const envelope = ctx.createGain()
     source.buffer = buffer
-    source.connect(envelope).connect(this.input)
+    if (kind === 'electric' && !this.amp) {
+      this.amp = createAmp(ctx, this.input, this.drive)
+    }
+    source.connect(envelope).connect(kind === 'electric' ? this.amp!.input : this.input)
     const start = Math.max(ctx.currentTime, at ?? 0)
     envelope.gain.value = 0
     envelope.gain.setValueAtTime(velocity, start)
-    envelope.gain.setTargetAtTime(0, start + duration, 0.022)
+    const fade = letRing ? duration * 0.2 : 0
+    envelope.gain.setTargetAtTime(0, start + duration - fade, fade ? fade / 5 : 0.022)
     this.voices.set(source, envelope)
     source.onended = () => {
+      if (stringNumber && this.ringing.get(stringNumber) === source) this.ringing.delete(stringNumber)
       this.voices.delete(source)
       source.disconnect()
       envelope.disconnect()
     }
     source.start(start)
     source.stop(start + duration + 0.15)
+    return source
   }
 }
 

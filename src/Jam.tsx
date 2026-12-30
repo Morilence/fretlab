@@ -297,9 +297,10 @@ export default function Jam({ lesson }: { lesson?: number }) {
         if (layers.current[1] && part === 0 && (b % 2 === 0 || preset === 2))
           audio.bass(c.low + (b % 2 === 1 ? 7 : 0), at, beat * (preset === 2 ? 0.82 : 1.52), 0.65)
         if (layers.current[2]) {
-          if (preset === 3 && part === 0) audio.note(c.notes[b] ?? c.notes[1], at, beat * 1.6, 0.52)
-          else if (custom && preset === 0) {
-            if (part === 0) strum(c.notes, at, beat * 0.9, 0.36, 0.016)
+          if (preset === 3 && part === 0) {
+            audio.note(c.notes[b] ?? c.notes[1], at, beat * 1.6, 0.52, undefined, 'acoustic')
+          } else if (custom && preset === 0) {
+            if (part === 0) strum(c.notes, at, beat * 0.9, 0.36, 0.016, 'acoustic')
           } else if (
             preset !== 3 &&
             (within === 0 || within === 12 || within === 6 + half || within === 18 + half)
@@ -309,7 +310,8 @@ export default function Jam({ lesson }: { lesson?: number }) {
               at,
               beat * (within % 6 ? 0.3 : 0.82),
               within % 6 ? 0.28 : 0.41,
-              0.015
+              0.015,
+              'acoustic'
             )
         }
         if (mode !== 'backing' && (!capture || elapsed >= ticks) && hear.current)
@@ -773,7 +775,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
                   onClick={() => {
                     touchPractice()
                     audio.stop()
-                    strum(chords[last.bar % 4].notes, undefined, 1.4, 0.35)
+                    strum(chords[last.bar % 4].notes, undefined, 1.4, 0.35, 0.026, 'acoustic')
                     const { s, f } = last.spot
                     audio.note(strings[s] + f, audio.now() + 0.25, 1.3, 0.86, s + 1)
                   }}
@@ -787,8 +789,10 @@ export default function Jam({ lesson }: { lesson?: number }) {
         <Board
           root={root}
           mode={g.scale}
+          frets={Math.max(12, ...take.map((n) => n.spot.f))}
           numbered={numbered}
           onPick={captureNote}
+          playing={replay}
           follow
           active={active}
           target={target}
@@ -844,7 +848,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
                         touchPractice()
                         if (!t.playing) {
                           audio.stop()
-                          strum(chord.notes, undefined, 1.2, 0.35)
+                          strum(chord.notes, undefined, 1.2, 0.35, 0.026, 'acoustic')
                         }
                         captureNote(spot)
                         audio.note(strings[spot.s] + spot.f, undefined, 1.4, 0.86, spot.s + 1)

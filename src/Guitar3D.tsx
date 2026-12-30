@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import * as T from 'three'
+import type { GuitarKind } from './audio'
 import { names, strings } from './music'
 import { fretLabel } from './ui'
 import { fretX, instrument, nut, stringY, wireZ } from './guitarModel'
@@ -7,6 +8,7 @@ import './guitar3d.css'
 
 type Spot = { s: number; f: number }
 type Props = {
+  guitar: GuitarKind
   frets: number
   overview: boolean
   markers: (Spot & { label: string; root?: boolean })[]
@@ -14,10 +16,11 @@ type Props = {
   target?: Spot
   onPick: (spot: Spot) => void
   onUnavailable: () => void
-  follow?: boolean
+  playing?: boolean
 }
 
 export default function Guitar3D({
+  guitar,
   frets,
   overview,
   markers,
@@ -25,7 +28,7 @@ export default function Guitar3D({
   target,
   onPick,
   onUnavailable,
-  follow,
+  playing,
 }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const view = useRef<ReturnType<typeof mountGuitar>>(undefined)
@@ -48,20 +51,20 @@ export default function Guitar3D({
       return
     }
     canvas.addEventListener('webglcontextlost', unsupported)
-    const scene = mountGuitar(host, canvas, gl, frets, overview)
+    const scene = mountGuitar(host, canvas, gl, frets, overview, guitar)
     view.current = scene
     return () => {
       canvas.removeEventListener('webglcontextlost', unsupported)
       view.current = undefined
       scene.dispose()
     }
-  }, [frets])
+  }, [frets, guitar])
   useLayoutEffect(() => {
     view.current?.zoom(overview)
   }, [overview, frets])
   useLayoutEffect(() => {
-    view.current?.highlight(active, !!follow)
-  }, [chord, follow, frets, overview])
+    view.current?.highlight(active, !!playing, target?.f)
+  }, [chord, playing, frets, guitar, target?.f])
   function play(index: number) {
     const pos = { s: index % 6, f: Math.floor(index / 6) }
     view.current?.strike(pos.s, pos.f)
@@ -97,7 +100,7 @@ export default function Guitar3D({
       <div
         ref={stage}
         className="g3-view"
-        style={{ minWidth: overview ? '100%' : 'var(--g3-min-width, ' + Math.max(920, 66 * frets) + 'px)' }}
+        data-overview={overview || undefined}
         role="group"
         aria-label="可弹奏的 3D 吉他指板"
         onPointerDown={down}
@@ -106,7 +109,7 @@ export default function Guitar3D({
         onPointerCancel={(e) => gestures.current.delete(e.pointerId)}
         onLostPointerCapture={(e) => gestures.current.delete(e.pointerId)}
       >
-        <canvas aria-hidden />
+        <canvas aria-hidden title={overview ? '拖动旋转吉他' : '左右拖动查看其他把位'} />
         {fretsList.map((f) =>
           strings.map((base, s) => {
             const index = f * 6 + s
@@ -162,7 +165,8 @@ function mountGuitar(
   canvas: HTMLCanvasElement,
   context: WebGL2RenderingContext,
   count: number,
-  overview: boolean
+  overview: boolean,
+  guitar: GuitarKind
 ) {
   const renderer = new T.WebGLRenderer({ canvas, context, alpha: true, antialias: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -221,8 +225,10 @@ function mountGuitar(
   function invalidate() {
     if (!closed && !raf) raf = requestAnimationFrame(frame)
   }
-  const model = instrument(count, invalidate)
-  model.group.position.x = -1095
+  const acoustic = guitar === 'acoustic'
+  const model = instrument(count, invalidate, guitar)
+  const center = acoustic ? 1128 : 1100
+  model.group.position.x = -center
   joint.add(model.group)
   scene.add(joint)
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -243,41 +249,41 @@ function mountGuitar(
     height = 0,
     prevTime = 0
   const projected = new T.Vector3()
-  const fretCenters: number[] = []
-  const xAt = (f: number) => (f === 0 ? nut - 30 : (fretX(f - 1, count) + fretX(f, count)) / 2)
+  // The nut, frets and saddle share one scale, independent of the exercise
+  // and viewport. A long fingerboard pans under the viewport at this scale.
+  const nearScale = 1.26
+  // Leave just one playable open-string column before the nut. The headstock
+  // belongs to the overview and never adds empty travel to the fingerboard.
+  const openWidth = 48
+  const nearX = (x: number) => (x - nut + openWidth) * nearScale + 5
+  const xAt = (f: number) => (f ? (fretX(f - 1) + fretX(f)) / 2 : nut - openWidth / 2)
+  const pixelAt = (f: number) => nearX(xAt(f))
+  let savedScroll = 0
+  let dragStart = 0
+  let panFrame = 0
   function position() {
-    // A split pane frames the frets. Wider panels leave room around the headstock.
-    const closeUp = width < 840
-    const nearWidth = closeUp ? 1150 : viewport < width ? 1488 : 1590
-    const narrowHeight = T.MathUtils.clamp((nearWidth * height) / width, 336, closeUp ? 376 : 530)
-    const broadHeight = T.MathUtils.clamp((2310 * height) / width, 685, 800)
-    const w = T.MathUtils.lerp(nearWidth, 2310, zoom)
-    const h = T.MathUtils.lerp(narrowHeight, broadHeight, zoom)
-    camera.left = -w / 2
-    camera.right = w / 2
-    camera.top = h / 2
-    camera.bottom = -h / 2
+    const fullScale = Math.min((viewport - 40) / 2330, (height - 24) / (acoustic ? 990 : 794))
+    const scale = T.MathUtils.lerp(nearScale, fullScale, zoom)
+    camera.left = -width / (2 * scale)
+    camera.right = -camera.left
+    camera.top = height / (2 * scale)
+    camera.bottom = -camera.top
+    const pan = destination ? savedScroll : scroller.scrollLeft
+    const nearCenter = nearX(center) - pan
+    const screenCenter = T.MathUtils.lerp(nearCenter, viewport / 2, zoom)
+    camera.position.x = (width / 2 - scroller.scrollLeft - screenCenter) / scale
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    joint.position.set((1 - zoom) * (closeUp ? 245 : 351), closeUp ? 0 : -h * 0.024, 0)
-    joint.rotation.set(-0.195 - 0.17 * zoom + tiltX, 0.007 - 0.1 * zoom + tiltY, 0.005 + 0.042 * zoom)
+    joint.position.y = T.MathUtils.lerp(4, acoustic ? -12 : -24, zoom)
+    joint.rotation.set(-0.145 - 0.14 * zoom + tiltX, -0.065 * zoom + tiltY, 0.035 * zoom)
     joint.updateMatrixWorld()
     renderer.shadowMap.needsUpdate = true
-    const dial = Math.max(
-      9,
-      Math.min(
-        33,
-        (24 * height) / h,
-        (((fretX(count, count) - fretX(count - 1, count)) * width) / w) * 0.78
-      )
-    )
-    host.style.setProperty('--g3-diameter', dial + 'px')
-    host.style.setProperty('--g3-font', Math.min(16, 0.68 * dial) + 'px')
-    host.style.setProperty('--g3-fret', Math.max(11, Math.min(14, (width / w) * 17)) + 'px')
+    host.style.setProperty('--g3-diameter', Math.min(22, 18.5 * scale) + 'px')
     for (let f = 0; f <= count; f++) {
       const x = xAt(f)
-      const hitWidth = ((f === 0 ? 60 : fretX(f, count) - fretX(f - 1, count)) * width) / w
-      const spacing = ((stringY(x, 2) * 2 * height) / h) * Math.cos(joint.rotation.x)
+      const hitWidth = (f ? fretX(f) - fretX(f - 1) : openWidth) * scale
+      const spacing = stringY(x, 2) * 2 * scale * Math.cos(joint.rotation.x)
+      const font = Math.min(13, 11.8 * scale, (hitWidth - 2) * 0.45)
       for (let s = 0; s < 6; s++) {
         const z = wireZ(s) + (x - nut) * 0.005
         projected.set(x, stringY(x, s), z).applyMatrix4(model.group.matrixWorld).project(camera)
@@ -286,12 +292,11 @@ function mountGuitar(
         b.style.top = (1 - projected.y) * 0.5 * height + 'px'
         b.style.width = hitWidth + 'px'
         b.style.setProperty('--g3-spacing', spacing + 'px')
+        b.style.setProperty('--g3-font', font + 'px')
       }
-      projected.set(x, -151, 0).applyMatrix4(model.group.matrixWorld).project(camera)
+      projected.set(x, -94, 0).applyMatrix4(model.group.matrixWorld).project(camera)
       const label = labels[f]
-      const mid = (1 + projected.x) * 0.5 * width
-      fretCenters[f] = mid
-      label.style.left = mid + 'px'
+      label.style.left = (1 + projected.x) * 0.5 * width + 'px'
       label.style.top = Math.min(height - 13, (1 - projected.y) * 0.5 * height) + 'px'
     }
   }
@@ -313,40 +318,74 @@ function mountGuitar(
     if (moving || vibrating) invalidate()
   }
   let viewport = 0
+  function followFrets(frets: number[], instant: boolean) {
+    if (destination || viewport >= width || !frets.length || drag !== undefined) return
+    cancelAnimationFrame(panFrame)
+    const right = pixelAt(Math.max(...frets))
+    const first = pixelAt(Math.min(...frets))
+    // An open string can sound alongside a high fret. Keep the fretting hand
+    // visible if the whole chord doesn't fit in a narrow lesson panel.
+    const left = right - first > viewport - 36 ? right : first
+    const margin = Math.min(66, viewport * 0.11, (viewport - (right - left)) / 2)
+    const start = scroller.scrollLeft
+    if (left >= start + Math.min(margin, pixelAt(0)) && right <= start + viewport - margin) return
+    const to = T.MathUtils.clamp((left + right - viewport) / 2, 0, width - viewport)
+    if (instant || reduce) {
+      scroller.scrollLeft = to
+      return
+    }
+    // Browser smooth scrolling can outlast an eighth note on long jumps.
+    const began = performance.now()
+    function pan(now: number) {
+      const t = T.MathUtils.clamp((now - began) / 140, 0, 1)
+      scroller.scrollLeft = T.MathUtils.lerp(start, to, 1 - (1 - t) ** 3)
+      if (t < 1) panFrame = requestAnimationFrame(pan)
+    }
+    panFrame = requestAnimationFrame(pan)
+  }
   function resize() {
-    const nextWidth = scroller.clientWidth
-    const align = nextWidth !== viewport || host.clientWidth !== width
-    viewport = nextWidth
+    const align = viewport !== scroller.clientWidth || width !== host.clientWidth
+    viewport = scroller.clientWidth
     width = host.clientWidth
     height = host.clientHeight
     if (!width || !height) return
     renderer.setSize(width, height, false)
-    position()
-    if (align && viewport < width) {
-      const active = controls.findIndex((b) => b.classList.contains('g3-live'))
-      const first = active >= 0 ? active : controls.findIndex((b) => b.classList.contains('g3-mark'))
-      const start = xAt(Math.floor(Math.max(0, first) / 6))
-      // Align to the final near view even if the camera is still zooming back.
-      scroller.scrollLeft = Math.max(
-        ((nut - 30) * width) / 1488 - 54,
-        (start * width) / 1488 - viewport * 0.3
-      )
+    if (align && !destination) {
+      const live = controls.filter((b) => b.classList.contains('g3-live'))
+      const marked = controls.filter((b) => b.classList.contains('g3-mark'))
+      const frets = (live.length ? live : marked).map((b) => Math.floor(Number(b.dataset.spot) / 6))
+      // Frame a compact lesson fingering even before the first note plays.
+      if (live.length || (frets.length && pixelAt(frets[frets.length - 1]) - pixelAt(frets[0]) <= viewport - 36)) {
+        followFrets(frets, true)
+      }
     }
+    position()
     invalidate()
+  }
+  function fit() {
+    host.style.minWidth = destination ? '100%' : nearX(fretX(count) + 150) + 'px'
+    if (!destination && savedScroll) scroller.scrollLeft = savedScroll
+    resize()
   }
   const observer = new ResizeObserver(resize)
   observer.observe(host)
   observer.observe(scroller)
-  resize()
+  fit()
   function down(e: PointerEvent) {
+    cancelAnimationFrame(panFrame)
     if (e.button !== 0 || e.target !== canvas) return
     drag = e.pointerId
     yawAt = e.clientX
     pitchAt = e.clientY
+    dragStart = scroller.scrollLeft
     canvas.setPointerCapture(drag)
   }
   function move(e: PointerEvent) {
     if (e.pointerId !== drag) return
+    if (!destination) {
+      scroller.scrollLeft = dragStart + yawAt - e.clientX
+      return
+    }
     ax = T.MathUtils.clamp((e.clientY - pitchAt) * 0.003, -0.45, 0.49)
     ay = T.MathUtils.clamp((e.clientX - yawAt) * 0.0016, -0.26, 0.26)
     invalidate()
@@ -357,13 +396,16 @@ function mountGuitar(
     ax = ay = 0
     invalidate()
   }
-  canvas.addEventListener('pointerdown', down)
+  host.addEventListener('pointerdown', down)
   canvas.addEventListener('pointermove', move)
   canvas.addEventListener('lostpointercapture', release)
   return {
     zoom(wide: boolean) {
+      if (destination === Number(wide)) return
+      cancelAnimationFrame(panFrame)
+      if (wide) savedScroll = scroller.scrollLeft
       destination = Number(wide)
-      invalidate()
+      fit()
     },
     strike(s: number, f: number) {
       if (!reduce) model.pluck(s, f)
@@ -378,29 +420,27 @@ function mountGuitar(
         }, 320)
       )
     },
-    highlight(spots: Spot[], follow: boolean) {
+    highlight(spots: Spot[], playing: boolean, target?: number) {
       model.lightStrings(spots.map((p) => p.s))
-      if (!spots.length) return
+      if (!spots.length) {
+        if (target !== undefined) followFrets([target], false)
+        return
+      }
       if (!reduce) for (const p of spots) model.pluck(p.s, p.f)
-      if (!follow || scroller.clientWidth >= width) return
-      const xs = spots.map((p) => fretCenters[p.f])
-      const left = Math.min(...xs)
-      const right = Math.max(...xs)
-      if (left < scroller.scrollLeft + 23 || right > scroller.scrollLeft + scroller.clientWidth - 23)
-        scroller.scrollTo({
-          left: (left + right - scroller.clientWidth) / 2,
-          behavior: reduce ? 'instant' : 'smooth',
-        })
+      if (playing || !spots.some((p) => pressed.has(controls[p.f * 6 + p.s]))) {
+        followFrets(spots.map((p) => p.f), false)
+      }
     },
     dispose() {
       closed = true
       cancelAnimationFrame(raf)
+      cancelAnimationFrame(panFrame)
       pressed.forEach((timer, button) => {
         window.clearTimeout(timer)
         delete button.dataset.struck
       })
       observer.disconnect()
-      canvas.removeEventListener('pointerdown', down)
+      host.removeEventListener('pointerdown', down)
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('lostpointercapture', release)
       key.shadow.dispose()
