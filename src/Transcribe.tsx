@@ -458,7 +458,7 @@ function Session({
         reading.bpm,
         exercise ? (exercise.groups.length * 30) / reading.bpm : reading.end - reading.start - reading.offset,
         exercise ? reading.start : -reading.offset,
-        reading.track === 'melody',
+        reading.track === 'vocals',
         reading.easy
       ),
     [reading, exercise]
@@ -486,6 +486,7 @@ function Session({
   const [confirmClear, setConfirmClear] = useState(false)
   const [history, setHistory] = useState(() => undoStacks.get(key) ?? [])
   const [playing, setPlaying] = useState<number | null>(null)
+  const [following, setFollowing] = useState(false)
   const animation = useRef(0)
   const current = playing ?? (reviewing ? Math.min(reviewPos, steps.length - 1) : cursor)
   const bar = Math.floor(current / 8)
@@ -569,6 +570,7 @@ function Session({
   )
 
   function stopTab() {
+    setFollowing(false)
     cancelAnimationFrame(animation.current)
     audio.stop()
     setPlaying(null)
@@ -592,6 +594,48 @@ function Session({
     }
     stopAll()
     setDiscard(() => action)
+  }
+
+  // Hear the measured pitches on the guitar before they are rounded to TAB slots.
+  function hearSinging() {
+    stopAll()
+    if (!reading || following) return
+    audio.unlock()
+    const { notes, offset, start, end } = reading
+    const slot = 30 / bpm
+    const limit = end - start
+    let time = current === 0 ? 0 : offset + current * slot
+    let next = 0
+    while (next < notes.length && notes[next].startTimeSeconds + notes[next].durationSeconds <= time) next++
+    if (next === notes.length) {
+      time = 0
+      next = 0
+    }
+    let last = audio.now()
+    setFollowing(true)
+    function tick() {
+      const now = audio.now()
+      const speed = playbackRate.current
+      time += (now - last) * speed
+      last = now
+      if (time >= limit) {
+        setFollowing(false)
+        setPlaying(null)
+        setReviewPos(0)
+        return
+      }
+      const index = Math.min(steps.length - 1, Math.max(0, Math.round((time - offset) / slot)))
+      setPlaying(index)
+      setReviewPos(index)
+      while (next < notes.length && notes[next].startTimeSeconds < time + 0.12 * speed) {
+        const note = notes[next++]
+        const at = Math.max(time, note.startTimeSeconds)
+        const duration = note.startTimeSeconds + note.durationSeconds - at
+        if (duration > 0) audio.note(note.pitchMidi, now + (at - time) / speed, duration / speed, 0.62)
+      }
+      animation.current = requestAnimationFrame(tick)
+    }
+    tick()
   }
 
   function playTab() {
@@ -668,11 +712,18 @@ function Session({
     showSource(false)
     setLoopBar(false)
     harmony.reset()
-    setReviewPos(exercise ? Math.floor((result.start * exercise.bpm) / 30) : 0)
+    const vocal = !exercise && result.track === 'vocals'
+    const fine = vocal && result.tempo.confident && result.tempo.bpm <= 100
+    const bpm = exercise?.bpm ?? result.tempo.bpm * (fine ? 2 : 1)
+    const firstNote = Math.max(
+      0,
+      Math.floor(((result.notes[0].startTimeSeconds - result.tempo.offset) * bpm) / 30)
+    )
+    setReviewPos(exercise ? Math.floor((result.start * exercise.bpm) / 30) : vocal ? firstNote : 0)
     setReading({
       ...result,
       prior: preferences,
-      bpm: exercise?.bpm ?? result.tempo.bpm,
+      bpm,
       offset: exercise ? 0 : result.tempo.offset,
       easy: false,
     })
@@ -928,7 +979,7 @@ function Session({
                   <strong>
                     {tracks[reading.track]} · {proposal.count} 个音
                   </strong>
-                  {reading.track === 'melody' && !exercise && (
+                  {reading.track === 'vocals' && !exercise && (
                     <div className="tr-speed">
                       {['全音域', '低把位 0–8 品'].map((name, i) => (
                         <button
@@ -944,13 +995,26 @@ function Session({
                       ))}
                     </div>
                   )}
+                  {reading.track === 'vocals' && !exercise && (
+                    <button
+                      className="tr-action tr-singing"
+                      onClick={hearSinging}
+                      title="用吉他按人声检测的原始起音和时长演奏，保留谱格外的转音"
+                    >
+                      {following ? <Square size={14} /> : <AudioLines size={15} />}
+                      {following ? '停止试听' : '听演唱节奏'}
+                    </button>
+                  )}
                   {exercise && '尚未写入'}
                 </div>
                 {!exercise && (
                   <div className="tr-group">
                     <span className={reading.tempo.confident ? '' : 'tr-warning'}>
                       {reading.tempo.confident
-                        ? '估测 ' + reading.tempo.bpm + ' BPM'
+                        ? '估测 ' +
+                          reading.tempo.bpm +
+                          ' BPM' +
+                          (bpm === reading.tempo.bpm * 2 ? ' · 双倍细分' : '')
                         : '拍点不确定，请核对谱速'}
                     </span>
                     <label title="第一格相对选区开头的时间。微调后会重新分格。">
@@ -1024,10 +1088,10 @@ function Session({
             <button
               className="tr-action tr-primary"
               onClick={playTab}
-              disabled={!hasSound}
+              disabled={!hasSound || following}
               title={hasSound ? '' : '先在谱上记下一个音'}
             >
-              {playing === null ? (
+              {playing === null || following ? (
                 <>
                   <Play size={15} fill="currentColor" />
                   {loopBar
@@ -1163,7 +1227,7 @@ function Session({
                       draft.bpm,
                       reading.end - reading.start - reading.offset,
                       -reading.offset,
-                      reading.track === 'melody',
+                      reading.track === 'vocals',
                       reading.easy
                     )
                     const prior = Array.from(
@@ -1246,8 +1310,12 @@ function Session({
                   ? '为对齐练习答案，预览锁定原谱速，选区外留空。可降倍速慢听。'
                   : reading?.easy
                     ? '低把位只选 0–8 品能弹出的候选音，可能省略高音。切回全音域可对照。'
-                    : '拖动进度条，交替听原音和谱面。起拍调早晚，BPM 调快慢。'}
-                {reading?.track === 'melody'
+                    : reading?.track === 'vocals'
+                      ? '「听演唱节奏」按检测到的 ' +
+                        reading.notes.length +
+                        ' 个音保留起音和时长。六线谱按格取舍，短转音可能合并。'
+                      : '拖动进度条，交替听原音和谱面。起拍调早晚，BPM 调快慢。'}
+                {reading?.track === 'vocals'
                   ? proposal.review.length > 0 && ' 橙色标记是值得核对的大跳。'
                   : proposal.omitted > 0 && '有 ' + proposal.omitted + ' 个音因重叠、指距或时间边界未写入。'}
                 {mismatch >= 0 && (
@@ -1653,20 +1721,15 @@ function timestamp(seconds: number) {
 
 async function waveform(file: File) {
   // Keep playback independent of waveform decoding for long files and unsupported codecs.
-  const decoder = new OfflineAudioContext(1, 1, 22050)
+  const decoder = new OfflineAudioContext(2, 1, 44100)
   const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
-  const samples = buffer.getChannelData(0)
-  const side = buffer.numberOfChannels === 2 ? new Float32Array(samples.length) : undefined
-  for (let i = 1; i < buffer.numberOfChannels; i++) {
-    const channel = buffer.getChannelData(i)
-    for (let j = 0; j < samples.length; j++) {
-      if (side) side[j] = (samples[j] - channel[j]) / 2
-      samples[j] += channel[j]
-    }
-  }
-  if (buffer.numberOfChannels > 1)
-    for (let j = 0; j < samples.length; j++) samples[j] /= buffer.numberOfChannels
-  return { samples, side, path: wavePath(samples, 260) }
+  const downmix = new OfflineAudioContext(1, Math.ceil(buffer.length / 2), 22050)
+  const node = downmix.createBufferSource()
+  node.buffer = buffer
+  node.connect(downmix.destination)
+  node.start()
+  const samples = (await downmix.startRendering()).getChannelData(0)
+  return { samples, buffer, path: wavePath(samples, 260) }
 }
 
 function SampleLoop({ begin }: { begin: () => void }) {
@@ -1791,7 +1854,7 @@ function SourcePlayer({
   )
   const [drag, setDrag] = useState(false)
   const [wave, setWave] = useState('')
-  const [side, setSide] = useState<Float32Array>()
+  const [buffer, setBuffer] = useState<AudioBuffer>()
   const [busy, setBusy] = useState(false)
   const [samples, setSamples] = useState<Float32Array | null | undefined>(null)
   const [duration, setDuration] = useState(0)
@@ -1827,10 +1890,10 @@ function SourcePlayer({
       }
       if (file.size <= 60 * 1024 * 1024 && track.duration <= 1200) {
         waveform(file)
-          .then(({ path, samples, side }) => {
+          .then(({ path, samples, buffer }) => {
             if (active) {
               setWave(path)
-              setSide(side)
+              setBuffer(buffer)
               setSamples(samples)
             }
           })
@@ -1900,7 +1963,7 @@ function SourcePlayer({
       onRead(null)
       setPlaying(false)
       setSamples(null)
-      setSide(undefined)
+      setBuffer(undefined)
       setWave('')
       setError('')
       setTime(0)
@@ -1913,11 +1976,20 @@ function SourcePlayer({
     })
   }
 
+  function position() {
+    if (solo.current && !solo.current.paused) return start + solo.current.currentTime
+    return player.current && !player.current.paused ? player.current.currentTime : time
+  }
+
   function seek(value: number) {
     if (!player.current) return
     onePass.current = false
     player.current.currentTime = value
     const left = value < start || value > end
+    if (solo.current && !solo.current.paused) {
+      if (left) solo.current.pause()
+      else solo.current.currentTime = value - start
+    }
     if (loop && left) setLoop(false)
     setOutside(left && (loop || outside))
     setError('')
@@ -1927,13 +1999,13 @@ function SourcePlayer({
   function listen(fromA = false) {
     const track = player.current
     if (!track) return
+    const point = position()
     stopTab()
     solo.current?.pause()
     if (grid && !expanded) {
       const target = grid.start + (fromA ? 0 : (grid.current * 30) / grid.bpm)
       seek(target < grid.end ? target : Math.max(grid.start, grid.end - 30 / grid.bpm))
-    } else if (fromA || track.ended || (loop && (track.currentTime < start || track.currentTime >= end)))
-      seek(start)
+    } else seek(fromA || point >= duration || (loop && (point < start || point >= end)) ? start : point)
     onePass.current = fromA && !loop
     track.play().catch((err) => {
       if (err.name !== 'AbortError') setError('播放失败，请重新选择音频。')
@@ -1941,12 +2013,16 @@ function SourcePlayer({
   }
 
   function mark(a: boolean) {
-    const point = player.current?.currentTime ?? time
+    const point = position()
     if (Math.round((a ? end - point : point - start) * 1000) < 200) {
       setError('请让 A 点比 B 点至少早 0.2 秒。想换一段，可以先重置选区。')
       return
     }
     changeSource(() => {
+      if (solo.current && !solo.current.paused) {
+        solo.current.pause()
+        seek(point)
+      }
       setError('')
       setOutside(false)
       if (a) setStart(point)
@@ -2012,9 +2088,9 @@ function SourcePlayer({
             </span>
             <strong>导入本地音频</strong>
             <small>
-              拖入 MP3、WAV 或 FLAC，一键扒整曲或选段。
+              MP3、WAV、FLAC 等 · 最长 20 分钟 / 60 MB
               <br />
-              自动分轨、测速，生成可试听的六线谱。
+              导入后自动分离人声与乐器，再选轨生成六线谱。
             </small>
             <span className="tr-private">
               <LockKeyhole size={13} /> 音频只在本机处理
@@ -2088,7 +2164,9 @@ function SourcePlayer({
               </div>
               <div className="tr-fine">
                 <div className="tr-group">
-                  <span>选区 {(end - start).toFixed(1)} 秒</span>
+                  <span>
+                    {start === 0 && end === duration ? '整曲' : '选区'} · {timestamp(end - start)}
+                  </span>
                   <button className="tr-reset" onClick={onSheet}>
                     {reviewing ? '回到识别预览' : '去写谱'}
                     <ChevronRight size={14} />
@@ -2145,8 +2223,9 @@ function SourcePlayer({
                       title="从播放位置向后选取最多 10 秒"
                       onClick={() =>
                         changeSource(() => {
+                          const from = Math.min(position(), duration - 0.2)
                           player.current?.pause()
-                          const from = Math.min(player.current?.currentTime ?? time, duration - 0.2)
+                          solo.current?.pause()
                           seek(from)
                           setStart(from)
                           setEnd(Math.min(duration, from + 10))
@@ -2189,7 +2268,7 @@ function SourcePlayer({
                       })
                     }
                   >
-                    重置
+                    {practicing ? '重置' : '恢复整曲'}
                   </button>
                 </div>
                 <div className="tr-speed">
@@ -2207,13 +2286,17 @@ function SourcePlayer({
                   ? '已移出选区，循环暂停。点「循环」即可回到 A 点并恢复循环。'
                   : practicing
                     ? '可设置 A/B 循环，先听一小段。填好品号后，在谱面下方核对答案。'
-                    : '拖动时间轴，暂停后可按 0.1 秒微调位置。依次设 A 和 B，再播放这段。'}
+                    : start === 0 && end === duration
+                      ? '已选整曲。只练一句时，设 A 和 B 即可截取。'
+                      : '已选 A 到 B。点「恢复整曲」可取消选区，分轨结果会保留。'}
               </p>
               <AnalyzeAudio
                 visible={visible}
-                key={start + '-' + end}
                 samples={samples}
-                side={side}
+                buffer={buffer}
+                loop={loop}
+                position={position}
+                onTime={setTime}
                 whole={start === 0 && end === duration}
                 fallback={fallback}
                 practice={practicing}

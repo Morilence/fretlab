@@ -2,94 +2,162 @@ import type { Detection, RecognitionMessage } from './recognize'
 import { beatEnvelope, detectTempo } from './tempo'
 
 export const tracks = {
+  vocals: '人声',
+  guitar: '吉他',
+  piano: '钢琴',
+  bass: '贝斯',
+  drums: '鼓',
+  other: '其他',
   mix: '原音',
-  melody: '旋律',
-  backing: '伴奏',
-  bass: '低音',
-  percussion: '打击',
 } as const
 export type Track = keyof typeof tracks
-export type Stems = Record<Exclude<Track, 'mix'>, Float32Array>
+export type Stem = Exclude<Track, 'mix'>
+export type Stems = Record<Stem, Int16Array>
 export type Analysis = { notes: Detection[]; track: Track; tempo: ReturnType<typeof detectTempo> }
-export type Mode = 'auto' | 'split' | 'track'
+type Progress = (phase: string, percent: number) => void
 
+// Channel order of the HTDemucs 6s export.
+const order: Stem[] = ['drums', 'bass', 'other', 'vocals', 'guitar', 'piano']
 const rate = 22050
+const frame = 343980
+const overlap = 85996
+type SplitMessage =
+  | { progress: number; phase: string }
+  | { error: string }
+  | { channels: Float32Array[]; backend: string }
+
+// Input is stereo 44.1 kHz. Keep just one model window in flight. For long
+// songs, store the six audition tracks as 16-bit mono at the recognizer rate.
+export async function separate(buffer: AudioBuffer, signal: AbortSignal, progress: Progress) {
+  const output = {} as Stems
+  const size = Math.ceil(buffer.length / 2)
+  for (const key of order) output[key] = new Int16Array(size)
+  const stride = frame - overlap
+  const count = Math.max(1, Math.ceil((buffer.length - overlap) / stride))
+  const worker = new Worker(new URL('./split.worker.ts', import.meta.url), { type: 'module' })
+  let abort: () => void
+  try {
+    return await new Promise<Stems>((resolve, reject) => {
+      abort = () => reject(signal.reason)
+      signal.addEventListener('abort', abort)
+      let index = 0
+      function send() {
+        const stereo = new Float32Array(frame * 2)
+        for (let c = 0; c < 2; c++) {
+          const channel = buffer.getChannelData(c % buffer.numberOfChannels)
+          stereo.set(channel.subarray(index * stride, index * stride + frame), c * frame)
+        }
+        worker.postMessage({ stereo, url: new URL('models/htdemucs-6s-v1.onnx', document.baseURI).href }, [
+          stereo.buffer,
+        ])
+      }
+      worker.onerror = () => reject(new Error('无法启动分轨引擎。可重试或直接扒原音。'))
+      worker.onmessage = ({ data }: MessageEvent<SplitMessage>) => {
+        if ('error' in data) return reject(new Error(data.error))
+        if ('progress' in data) return progress(data.phase, data.progress)
+        const start = (index * stride) / 2
+        const length = Math.min(frame / 2, size - start)
+        for (const [i, key] of order.entries()) {
+          const track = output[key]
+          const pcm = data.channels[i]
+          for (let j = 0; j < length; j++) {
+            const weight = index > 0 ? Math.min(1, (2 * j) / overlap) : 1
+            const sample = Math.min(1, Math.max(-1, pcm[j])) * 32767
+            track[start + j] = Math.round(track[start + j] * (1 - weight) + sample * weight)
+          }
+        }
+        index++
+        progress(
+          data.backend + ' · 第 ' + index + ' / ' + count + ' 段',
+          Math.round(10 + (90 * index) / count)
+        )
+        if (index < count) send()
+        else resolve(output)
+      }
+      send()
+    })
+  } finally {
+    signal.removeEventListener('abort', abort!)
+    worker.terminate()
+  }
+}
+
+// Compare active half-second blocks as well as total energy. The model always
+// outputs six channels even for a solo. A short solo can be quiet overall.
+export function presentTracks(stems: Stems, from: number, to: number) {
+  const power = order.map((key) => {
+    const samples = stems[key]
+    const levels = []
+    for (let i = from; i < to; i += rate / 2) {
+      let sum = 0
+      for (let j = i; j < Math.min(to, i + rate / 2); j++) sum += samples[j] ** 2
+      levels.push(sum)
+    }
+    return levels
+  })
+  const total = power[0].map((_, i) => power.reduce((sum, levels) => sum + levels[i], 0))
+  const peak = Math.max(...total)
+  const energy = total.reduce((a, b) => a + b, 0)
+  const active = order.filter((_, i) => {
+    const levels = power[i]
+    const audible = levels.filter((p, j) => p > peak * 0.0005 && p > total[j] * 0.025).length
+    return levels.reduce((a, b) => a + b, 0) > energy * 0.008 || audible >= Math.min(3, total.length)
+  })
+  return active
+}
 
 export async function analyzeAudio(
-  mode: Mode,
-  mix: Float32Array,
-  side: Float32Array | undefined,
-  stems: Stems | null,
+  source: Float32Array,
+  pulse: Float32Array,
   track: Track,
   fallback: number,
   signal: AbortSignal,
-  progress: (phase: string, percent: number) => void
-): Promise<Analysis | Stems> {
-  const source = track === 'mix' || !stems ? mix : stems[track]
+  progress: Progress
+): Promise<Analysis> {
   if (!source.some((v) => Math.abs(v) > 0.0001))
     throw new Error('这段没有明显的声音，请更换音轨或重设 A 和 B。')
   const notes: Detection[] = []
   const levels: number[] = []
-  const stride = (mix.length <= 30 * rate ? 30 : 25) * rate
-  const count = Math.ceil(mix.length / stride)
-  const split = mode !== 'track'
-  const output = mode === 'split' ? ({} as Stems) : null
-  let separator: Worker | undefined
-  let predictor: Worker | undefined
+  const stride = 25 * rate
+  const count = Math.ceil(source.length / stride)
+  const predictor =
+    track === 'vocals'
+      ? new Worker(new URL('./vocal.worker.ts', import.meta.url), { type: 'module' })
+      : new Worker(new URL('./recognition.worker.ts', import.meta.url), { type: 'module' })
   try {
-    if (split) separator = new Worker(new URL('./split.worker.ts', import.meta.url), { type: 'module' })
     for (let i = 0; i < count; i++) {
-      // Extra context lets the model hear notes on both sides of a cut.
       const start = i * stride
-      const end = Math.min(start + stride, mix.length)
+      const end = Math.min(start + stride, source.length)
       const from = Math.max(0, start - 1.5 * rate)
-      const to = Math.min(mix.length, end + 1.5 * rate)
+      const to = Math.min(source.length, end + 1.5 * rate)
       const title = count > 1 ? `第 ${i + 1} / ${count} 段 · ` : ''
-      function report(phase: string, part: number) {
-        progress(title + phase, Math.floor((100 * (start + part * (end - start))) / mix.length))
-      }
-      const weight = output ? 1 : split ? 0.35 : 0
-      let separated: Stems | undefined
-      if (separator) {
-        report('本机分轨', 0)
-        separated = await processClip<Stems>(
-          separator,
-          mix.slice(from, to),
-          side?.slice(from, to),
-          false,
-          signal,
-          (value) => report('本机分轨', value * weight)
-        )
-        if (output) {
-          for (const key of Object.keys(separated) as (keyof Stems)[]) {
-            output[key] ??= new Float32Array(mix.length)
-            output[key].set(separated[key].subarray(start - from, end - from), start)
+      levels.push(...beatEnvelope(pulse.subarray(start, end)))
+      const samples = source.slice(from, to)
+      const clip = await new Promise<Detection[]>((resolve, reject) => {
+        const abort = () => reject(signal.reason)
+        signal.addEventListener('abort', abort)
+        predictor.onerror = () => reject(new Error('识别引擎加载失败，请检查网络后重试。'))
+        predictor.onmessage = ({ data }: MessageEvent<RecognitionMessage>) => {
+          if ('progress' in data) {
+            progress(
+              title + (data.phase || '识别音高'),
+              Math.floor((100 * start + (end - start) * data.progress) / source.length)
+            )
+            return
           }
-          continue
+          signal.removeEventListener('abort', abort)
+          if ('error' in data) reject(new Error(data.error))
+          else resolve(data.notes)
         }
-      }
-      const pulse = separated
-        ? separated.percussion.subarray(start - from, end - from)
-        : (stems?.percussion ?? mix).subarray(start, end)
-      levels.push(...beatEnvelope(pulse))
-      predictor ??= new Worker(new URL('./recognition.worker.ts', import.meta.url), { type: 'module' })
-      const { notes: clip } = await processClip<{ notes: Detection[] }>(
-        predictor,
-        separated?.melody ?? source.slice(from, to),
-        undefined,
-        track === 'bass',
-        signal,
-        (value, phase) => report(phase || '识别音高', weight + ((1 - weight) * value) / 100)
-      )
+        predictor.postMessage({ samples, bass: track === 'bass' }, [samples.buffer])
+      })
       joinNotes(notes, clip, from / rate, start / rate, end / rate)
     }
-    if (output) return output
-    if (!notes.length) throw new Error('没找到清晰的音高。试试识别原音，或选择人声和鼓点较少的一段。')
+    if (!notes.length) throw new Error('这段没有清晰的音高，请换一轨试听或调整选区。')
     progress('对齐节拍与指法', 100)
-    return { notes, track: split ? 'melody' : track, tempo: detectTempo(levels, notes, fallback) }
+    return { notes, track, tempo: detectTempo(levels, notes, fallback) }
   } finally {
-    separator?.terminate()
-    predictor?.terminate()
+    predictor.terminate()
   }
 }
 
@@ -116,26 +184,4 @@ function joinNotes(notes: Detection[], clip: Detection[], from: number, start: n
   }
   notes.push(...tail)
   notes.sort((a, b) => a.startTimeSeconds - b.startTimeSeconds)
-}
-
-function processClip<T extends Stems | { notes: Detection[] }>(
-  worker: Worker,
-  samples: Float32Array,
-  side: Float32Array | undefined,
-  bass: boolean,
-  signal: AbortSignal,
-  progress: (value: number, phase?: string) => void
-) {
-  let abort: () => void
-  return new Promise<T>((resolve, reject) => {
-    abort = () => reject(signal.reason)
-    signal.addEventListener('abort', abort)
-    worker.onerror = () => reject(new Error('分析引擎加载失败。请检查网络后重试。'))
-    worker.onmessage = ({ data }: MessageEvent<RecognitionMessage | Stems>) => {
-      if ('progress' in data) progress(data.progress, data.phase)
-      else if ('error' in data) reject(new Error(data.error))
-      else resolve(data as T)
-    }
-    worker.postMessage({ samples, side, bass }, side ? [samples.buffer, side.buffer] : [samples.buffer])
-  }).finally(() => signal.removeEventListener('abort', abort))
 }

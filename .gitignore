@@ -8,3 +8,4 @@ dist
 .npmrc
 *.pem
 *.key
+public/models/*.onnx

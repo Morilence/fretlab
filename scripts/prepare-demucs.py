@@ -1,0 +1,77 @@
+"""Build FretLab's browser model from the pinned HTDemucs 6s ONNX export."""
+from hashlib import sha256
+from pathlib import Path
+from subprocess import run
+
+import onnx
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = "htdemucs-6s-v1.onnx"
+SOURCE = ROOT / "node_modules" / ".cache" / "fretlab" / NAME
+TARGET = ROOT / "public" / "models" / NAME
+URL = (
+    "https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/"
+    "49df9b6989cf2150840ea65b0bef77a2e471b678/htdemucs_6s_fp16weights.onnx"
+)
+SOURCE_HASH = "7ce55792e2231c93fbf92de95f5fd5b3a5e6c89f7db690dfd693e8f1dce56869"
+TARGET_HASH = "9dfd8f470b13797190655b5a3a6ad55e76a14bc01571d49a5a197ae1e2e66a14"
+
+
+def verified(path, expected):
+    if not path.is_file():
+        return False
+    digest = sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest() == expected
+
+
+def prepare():
+    if verified(TARGET, TARGET_HASH):
+        return
+    if not verified(SOURCE, SOURCE_HASH):
+        SOURCE.parent.mkdir(parents=True, exist_ok=True)
+        run(
+            ["curl", "-fsSL", "--retry", "3", "--max-time", "300", URL, "-o", str(SOURCE)],
+            check=True,
+        )
+        if not verified(SOURCE, SOURCE_HASH):
+            raise ValueError("Downloaded HTDemucs model failed SHA-256 verification")
+
+    model = onnx.load(str(SOURCE))
+    graph = model.graph
+    # Leave the unpadded real/imaginary bins and the time-domain decoder.
+    # The browser runs iSTFT with fft.js, avoiding thousands of scatter nodes.
+    outputs = {
+        "/Reshape_4_output_0": ("spectrogram", [1, 6, 2, 2, 2048, 336]),
+        "/Add_4_output_0": ("waveform", [1, 6, 2, 343980]),
+    }
+    needed = set(outputs)
+    nodes = []
+    for node in reversed(graph.node):
+        if needed.intersection(node.output):
+            needed.update(node.input)
+            nodes.append(node)
+    for node in nodes:
+        for i, key in enumerate(node.output):
+            if key in outputs:
+                node.output[i] = outputs[key][0]
+
+    graph.ClearField("node")
+    graph.node.extend(reversed(nodes))
+    weights = [weight for weight in graph.initializer if weight.name in needed]
+    graph.ClearField("initializer")
+    graph.initializer.extend(weights)
+    graph.ClearField("output")
+    for name, shape in outputs.values():
+        graph.output.append(onnx.helper.make_tensor_value_info(name, onnx.TensorProto.FLOAT, shape))
+    onnx.checker.check_model(model)
+    TARGET.parent.mkdir(parents=True, exist_ok=True)
+    onnx.save(model, str(TARGET))
+    if not verified(TARGET, TARGET_HASH):
+        raise ValueError("Unexpected browser graph. Check the pinned ONNX version and outputs.")
+
+
+if __name__ == "__main__":
+    prepare()
