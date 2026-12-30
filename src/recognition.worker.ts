@@ -56,7 +56,7 @@ async function prepare() {
   return new ClipPredictor(Promise.resolve(model))
 }
 
-// One worker per selected clip. Reuse the graph while comparing stems.
+// All chunks in one transcription share the same graph.
 const loading = prepare().catch(() => null)
 const pad = 4410
 

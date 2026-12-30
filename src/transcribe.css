@@ -914,13 +914,84 @@
   background: #0d0e0f;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  width: 46px;
+  width: 58px;
   padding: var(--space-1) 0;
   appearance: textfield;
   text-align: center;
 }
 .tr-bpm input::-webkit-inner-spin-button {
   appearance: none;
+}
+.tr-review {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--space-3);
+}
+.tr-review strong {
+  color: var(--lime);
+  margin-right: var(--space-2);
+}
+.tr-review .tr-speed {
+  padding-left: 3px;
+}
+.tr-review .tr-speed button {
+  width: auto;
+  padding: 0 var(--space-3);
+}
+.tr-review label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.tr-review input[type='number'] {
+  width: 4.25rem;
+  padding: var(--space-1) var(--space-2);
+  color: #eaebe9;
+  background: #111214;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color-scheme: dark;
+}
+.tr-scrub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.tr-scrub > div {
+  flex: 1;
+  position: relative;
+  margin: 0 var(--space-2);
+}
+.tr-scrub input {
+  accent-color: var(--lime);
+  width: calc(100% + 16px);
+  display: block;
+  margin: 0 -8px;
+  cursor: pointer;
+}
+.tr-scrub i {
+  width: 2px;
+  height: 5px;
+  background: #ffc579;
+  position: absolute;
+  top: 100%;
+  pointer-events: none;
+}
+.tr-scrub button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: inherit;
+}
+.tr-scrub button:last-child {
+  color: #ffc579;
+}
+.tr-scrub button:hover {
+  color: var(--lime);
 }
 .tr-notice {
   color: var(--muted);

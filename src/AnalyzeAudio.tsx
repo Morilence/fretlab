@@ -1,17 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Download, Headphones, Layers, ScanLine, Square } from 'lucide-react'
-import type { Detection, RecognitionMessage } from './recognize'
-
-export const tracks = {
-  mix: '原音',
-  melody: '旋律',
-  backing: '伴奏',
-  bass: '低音',
-  percussion: '打击',
-} as const
-export type Track = keyof typeof tracks
-type Stems = Record<Exclude<Track, 'mix'>, Float32Array>
-type Result = RecognitionMessage | Stems
+import { analyzeAudio, tracks, type Analysis, type Mode, type Stems, type Track } from './analysis'
 
 // Mono 16-bit PCM for both practice recordings and isolated track playback.
 export function waveData(size: number, rate: number) {
@@ -50,13 +39,14 @@ export function wavePath(samples: Float32Array, bars: number) {
     .join('')
 }
 
-function recognitionWorker() {
-  return new Worker(new URL('./recognition.worker.ts', import.meta.url), { type: 'module' })
-}
-
 export default function AnalyzeAudio({
   visible,
   samples,
+  side,
+  whole,
+  fallback,
+  practice,
+  onBusy,
   start,
   end,
   solo,
@@ -67,16 +57,20 @@ export default function AnalyzeAudio({
 }: {
   visible: boolean
   samples: Float32Array | null | undefined
+  side?: Float32Array
+  whole: boolean
+  fallback: number
+  practice: boolean
+  onBusy: (busy: boolean) => void
   start: number
   end: number
   solo: RefObject<HTMLAudioElement | null>
   beforeSolo: () => void
   rate: number
   reviewing: boolean
-  onResult: (notes: Detection[], track: Track) => void
+  onResult: (result: Analysis) => void
 }) {
-  const worker = useRef<Worker | null>(null)
-  const recognizer = useRef<Worker | null>(null)
+  const job = useRef<AbortController | null>(null)
   const [phase, setPhase] = useState('')
   const [elapsed, setElapsed] = useState(0)
   const [progress, setProgress] = useState<number | null>(null)
@@ -93,33 +87,14 @@ export default function AnalyzeAudio({
   const [track, setTrack] = useState<Track>('mix')
   const [listening, setListening] = useState(false)
   const [error, setError] = useState('')
-  const limit = end - start > 30.001
   const busy = progress !== null
   useEffect(
     () => () => {
-      worker.current?.terminate()
-      recognizer.current?.terminate()
+      job.current?.abort()
+      onBusy(false)
     },
-    []
+    [onBusy]
   )
-  useEffect(() => {
-    if (!visible || !samples || limit) return
-    // A/B changes remount this component. Let a drag settle before preloading.
-    const prepare = window.setTimeout(() => {
-      if (recognizer.current || worker.current) return
-      try {
-        const engine = recognitionWorker()
-        engine.onerror = () => {
-          engine.terminate()
-          recognizer.current = null
-        }
-        recognizer.current = engine
-      } catch {
-        // Report unsupported workers on an explicit request.
-      }
-    }, 500)
-    return () => window.clearTimeout(prepare)
-  }, [samples, visible, limit])
   useEffect(() => {
     if (!busy) return
     const start = performance.now()
@@ -142,19 +117,17 @@ export default function AnalyzeAudio({
     if (solo.current) solo.current.playbackRate = rate
   }, [rate, solo])
 
-  function selected(source: Track) {
-    return source === 'mix'
-      ? samples!.slice(Math.round(start * 22050), Math.round(end * 22050))
-      : stems![source].slice()
-  }
   function cancel() {
-    if (worker.current === recognizer.current) recognizer.current = null
-    worker.current?.terminate()
-    worker.current = null
+    job.current?.abort()
+    job.current = null
+    onBusy(false)
     setProgress(null)
   }
   function waveUrl(source: Track) {
-    const pcm = selected(source)
+    const pcm =
+      source === 'mix'
+        ? samples!.subarray(Math.round(start * 22050), Math.round(end * 22050))
+        : stems![source]
     const data = waveData(pcm.length * 2, 22050)
     for (let i = 0; i < pcm.length; i++)
       data.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true)
@@ -182,84 +155,67 @@ export default function AnalyzeAudio({
       if (err.name !== 'AbortError') setError('这段声音无法播放，请重选一段。')
     })
   }
-  function analyze(split: boolean) {
+  async function analyze(mode: Mode) {
     if (!samples) return
+    beforeSolo()
     solo.current?.pause()
+    const controller = new AbortController()
+    job.current = controller
     setError('')
-    const pcm = selected(track)
-    if (!pcm.some((v) => Math.abs(v) > 0.0001)) {
-      setError('这段没有明显的声音，请更换音轨或重设 A 和 B。')
-      return
-    }
-    function failed() {
-      cancel()
-      setError('分析引擎加载失败。请检查网络后重试，仍可手动记谱。')
-    }
+    setElapsed(0)
+    setPhase('载入识别引擎')
+    setProgress(0)
+    setSplitting(mode === 'split')
+    onBusy(true)
+    const from = Math.round(start * 22050)
+    const to = Math.round(end * 22050)
     try {
-      const engine = split
-        ? new Worker(new URL('./split.worker.ts', import.meta.url), { type: 'module' })
-        : (recognizer.current ??= recognitionWorker())
-      setElapsed(0)
-      setPhase('载入识别引擎')
-      worker.current = engine
-      setProgress(0)
-      setSplitting(split)
-      engine.onerror = failed
-      engine.onmessage = ({ data }: MessageEvent<Result>) => {
-        if (worker.current !== engine) return
-        if ('progress' in data) {
-          if (data.phase) setPhase(data.phase)
-          setProgress(split ? Math.round(data.progress * 100) : data.progress)
-          return
+      const result = await analyzeAudio(
+        mode,
+        samples.subarray(from, to),
+        side?.subarray(from, to),
+        stems,
+        track,
+        fallback,
+        controller.signal,
+        (label, percent) => {
+          setPhase(label)
+          setProgress(percent)
         }
-        if ('notes' in data) {
-          worker.current = null
-          setProgress(null)
-        } else cancel()
-        if ('error' in data) setError(data.error)
-        else if ('melody' in data) {
-          setStems(data)
-          setTrack('melody')
-        } else if (!data.notes.length)
-          setError('没找到清晰的吉他音。试试选择原音，或截取一段没有人声和鼓点的独奏。')
-        else {
-          solo.current?.pause()
-          onResult(data.notes, track)
-        }
+      )
+      if ('melody' in result) {
+        setStems(result)
+        setTrack('melody')
+      } else onResult(result)
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : '分析失败，请重试。')
+    } finally {
+      if (job.current === controller) {
+        job.current = null
+        onBusy(false)
+        setProgress(null)
       }
-      engine.postMessage({ samples: pcm, bass: track === 'bass' }, [pcm.buffer])
-    } catch {
-      failed()
     }
   }
 
   function status() {
     if (error) return error
-    if (busy) {
-      if (splitting) return '正在本机分轨 · ' + progress + '%'
-      return (
-        phase +
-        (progress ? ' · ' + progress + '%' : '…') +
-        '　' +
-        elapsed +
-        ' 秒' +
-        (elapsed < 5
-          ? ''
-          : progress === 0
-            ? ' · 首次加载需要联网。可先切到「写谱」，识别完成后点「查看识别结果」。'
-            : ' · 可先切到「写谱」，识别会在后台继续。')
-      )
-    }
+    if (busy)
+      return phase + ' · ' + elapsed + ' 秒' + (elapsed < 5 ? '' : '　可切到「写谱」，离开扒谱页将取消分析。')
     if (samples === undefined) return '自动分析支持可解码的音频，最长 20 分钟、最大 60 MB。'
-    if (limit) return '选段太长。点「取后 10 秒」从当前位置开始，或用 A 和 B 截取 30 秒以内的片段。'
     if (!samples) return '正在准备音频…'
     if (reviewing) return '正在预览识别谱。写入或放弃后可重新识别。'
-    if (!stems) return '单把吉他可直接识别，多种乐器先分轨。试听识别谱后再决定是否写入。'
+    if (!stems)
+      return practice
+        ? '先自己试着记谱，再用识别结果核对。'
+        : whole
+          ? '自动分轨、测速，再生成主旋律六线谱。单把吉他或和弦可选「识别原音」。'
+          : '只分析 A 到 B。点「重置」可恢复整曲。'
     if (track === 'percussion') return '跟着重拍数 1、2、3、4，试着找到小节开头。选其他音轨来识别音高。'
     if (track === 'bass') return '听重拍上的低音，猜一猜和弦根音，再用伴奏核对。低于 6 弦空弦的音会上移八度。'
     if (track === 'backing') return '留意伴奏在哪一拍换和弦，再对照低音轨。分轨可能串音。'
     if (track === 'melody')
-      return '点音轨独听。旋律轨每格只取最清晰的一个音，可能串音。想保留和弦或核对漏音，请选原音。'
+      return '点音轨独听。旋律轨每格选一个音，可能串音。想保留和弦或核对漏音，请选原音。'
     return '点音轨独听并选中。频谱分离可能串音，请比较原音后再识别。'
   }
 
@@ -268,7 +224,13 @@ export default function AnalyzeAudio({
       <audio ref={solo} onPlay={() => setListening(true)} onPause={() => setListening(false)} />
       <div className="tr-head">
         <div>
-          <strong>{stems ? '分轨试听' : '自动扒谱'}</strong>
+          <strong>
+            {busy
+              ? (splitting ? '分轨中' : '扒谱中') + ' · ' + progress + '%'
+              : stems
+                ? '分轨试听'
+                : '自动扒谱'}
+          </strong>
           <p className={error ? 'tr-warning' : 'tr-status'} role="status">
             {status()}
           </p>
@@ -292,24 +254,30 @@ export default function AnalyzeAudio({
           !reviewing && (
             <div className="tr-group">
               {!stems && (
-                <button className="tr-action" disabled={!samples || limit} onClick={() => analyze(true)}>
+                <button className="tr-action" disabled={!samples} onClick={() => analyze('split')}>
                   <Layers size={16} />
                   自动分轨
                 </button>
               )}
               <button
-                className="tr-action tr-primary"
-                disabled={!samples || limit || track === 'percussion'}
-                onClick={() => analyze(false)}
+                className={stems || practice ? 'tr-action tr-primary' : 'tr-action'}
+                disabled={!samples || track === 'percussion'}
+                onClick={() => analyze('track')}
               >
                 <ScanLine size={16} />
-                {stems ? '识别' + tracks[track] + '轨' : '识别选段'}
+                {stems ? '识别' + tracks[track] + '轨' : practice ? '识别选段' : '识别原音'}
               </button>
+              {!stems && !practice && (
+                <button className="tr-action tr-primary" disabled={!samples} onClick={() => analyze('auto')}>
+                  <ScanLine size={16} />
+                  {whole ? '一键整曲扒谱' : '选段扒旋律'}
+                </button>
+              )}
             </div>
           )
         )}
       </div>
-      {busy && <progress aria-label="分析进度" max={100} value={progress || undefined} />}
+      {busy && <progress aria-label="分析进度" max={100} value={progress} />}
       {channels && (
         <div className="tr-stems">
           {channels.map(({ name, path }) => (

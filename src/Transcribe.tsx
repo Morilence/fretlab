@@ -32,9 +32,10 @@ import { Board } from './Board'
 import { Modal, Select } from './ui'
 import { Term } from './Theory'
 import TabScore from './TabScore'
-import AnalyzeAudio, { waveData, wavePath, tracks, type Track } from './AnalyzeAudio'
+import AnalyzeAudio, { waveData, wavePath } from './AnalyzeAudio'
+import { tracks, type Analysis } from './analysis'
 import Harmony, { useHarmony, type HarmonyPreferences } from './Harmony'
-import { estimateTempo, suggestTab, type Detection } from './recognize'
+import { suggestTab } from './recognize'
 import './transcribe.css'
 
 const strings = ['e', 'B', 'G', 'D', 'A', 'E']
@@ -42,14 +43,16 @@ const rates = [0.5, 0.65, 0.8, 1]
 const tuning = [64, 59, 55, 50, 45, 40]
 const draftKey = 'guitar:transcribe:tab-v1'
 type Step = (number | null)[]
-type Reading = { track: Track; notes: Detection[]; start: number; end: number }
-type Preview = Reading & { bpm: number; prior: HarmonyPreferences }
-type Draft = { steps: Step[]; bpm: number; quarters: boolean[] }
+type Reading = Analysis & { start: number; end: number }
+type Preview = Reading & { bpm: number; offset: number; easy: boolean; prior: HarmonyPreferences }
+type Origin = Pick<Preview, 'start' | 'end' | 'offset' | 'track' | 'easy'>
+type Draft = { steps: Step[]; bpm: number; quarters: boolean[]; origin?: Origin }
 type Snapshot = Draft & { cursor: number; row: number; atEnd: boolean; harmony: HarmonyPreferences }
 
 // The user's source and uncommitted edits survive hash navigation only.
 // Keep the File, not decoded sample buffers or running analysis workers.
 let recording: { file: File; start: number; end: number } | null = null
+let draftOrigin: Origin | undefined
 let pending: { reading: Preview | null; detected: Reading | null; harmony: HarmonyPreferences } | null = null
 const undoStacks = new Map<string, Snapshot[]>()
 
@@ -263,7 +266,7 @@ function readDraft(key: string, exercise?: Exercise) {
     const draft = JSON.parse(localStorage.getItem(key) || 'null')
     if (
       draft &&
-      Number.isInteger(draft.bpm) &&
+      Number.isFinite(draft.bpm) &&
       draft.bpm >= 40 &&
       draft.bpm <= 200 &&
       Array.isArray(draft.steps) &&
@@ -334,11 +337,19 @@ function readDraft(key: string, exercise?: Exercise) {
   }
 }
 
-function downloadTab({ steps, bpm, quarters }: Draft, chords?: string[]) {
+function downloadTab({ steps, bpm, quarters }: Draft, chords?: string[], preview?: Origin) {
   const rows = [`Standard tuning (E A D G B e)  |  4/4  |  ${bpm} BPM  |  1 slot = 1/8 note`, '']
+  if (preview)
+    rows.push(
+      `Source: ${tracks[preview.track]}  |  ${timestamp(preview.start)} – ${timestamp(preview.end)}  |  Beat grid +${preview.offset.toFixed(2)} s` +
+        (preview.easy ? '  |  Frets 0-8' : ''),
+      ''
+    )
   if (quarters.some(Boolean)) rows.push('~ = hold the preceding note for another half beat', '')
   if (chords) rows.push('Suggested accompaniment above each bar', '')
   for (let index = 0; index < steps.length; index += 16) {
+    if (preview)
+      rows.push(`Bar ${index / 8 + 1}  ·  ${timestamp(preview.start + preview.offset + (index * 30) / bpm)}`)
     const chunk = steps.slice(index, index + 16)
     const bar = chunk
       .map((_, i) => (i % 2 ? ' &  ' : ` ${(i % 8) / 2 + 1}  `) + (i % 8 === 7 ? ' ' : ''))
@@ -415,9 +426,14 @@ function Session({
   const solo = useRef<HTMLAudioElement>(null)
   const [shortcut, setShortcut] = useState<HTMLDivElement | null>(null)
   const [initial] = useState(() => readDraft(key, exercise))
-  const [draft, setDraft] = useState<Draft>(initial)
-  const [detected, setDetected] = useState<Reading | null>(() => (exercise ? null : pending?.detected ?? null))
-  const [reading, setReading] = useState<Preview | null>(() => (exercise ? null : pending?.reading ?? null))
+  const [draft, setDraft] = useState<Draft>(() => ({
+    ...initial,
+    origin: exercise ? undefined : draftOrigin,
+  }))
+  const [detected, setDetected] = useState<Reading | null>(() =>
+    exercise ? null : (pending?.detected ?? null)
+  )
+  const [reading, setReading] = useState<Preview | null>(() => (exercise ? null : (pending?.reading ?? null)))
   const [reviewPos, setReviewPos] = useState(0)
   const [sourceOpen, showSource] = useState(
     () =>
@@ -440,9 +456,10 @@ function Session({
       suggestTab(
         reading.notes,
         reading.bpm,
-        exercise ? (exercise.groups.length * 30) / reading.bpm : reading.end - reading.start,
-        exercise ? reading.start : 0,
-        reading.track === 'melody'
+        exercise ? (exercise.groups.length * 30) / reading.bpm : reading.end - reading.start - reading.offset,
+        exercise ? reading.start : -reading.offset,
+        reading.track === 'melody',
+        reading.easy
       ),
     [reading, exercise]
   )
@@ -456,6 +473,7 @@ function Session({
   const steps = proposal?.steps ?? draft.steps
   const bpm = reading?.bpm ?? draft.bpm
   const reviewing = !!reading
+  const origin = exercise ? undefined : (reading ?? draft.origin)
   const playView = reviewing || performing
   const echoPlayback = !!exercise?.echo && performing && !reviewing
   const [saved, setSaved] = useState(true)
@@ -521,11 +539,14 @@ function Session({
   }, [key, history])
 
   useEffect(() => {
+    if (!practicing) draftOrigin = draft.origin
     try {
       localStorage.setItem(
         key,
         JSON.stringify({
-          ...draft,
+          steps: draft.steps,
+          quarters: draft.quarters,
+          bpm: draft.bpm,
           cursor,
           row,
           advance,
@@ -537,7 +558,7 @@ function Session({
     } catch {
       setSaved(false)
     }
-  }, [draft, cursor, row, advance, atEnd, key, preferences])
+  }, [draft, cursor, row, advance, atEnd, key, preferences, practicing])
 
   useEffect(
     () => () => {
@@ -583,22 +604,26 @@ function Session({
     audio.unlock()
     audio.stop()
     let previous = audio.now() + 0.03
-    let elapsed = 0
+    const initialSlot = origin && !loopBar ? current : 0
     const length = 30 / bpm
+    let elapsed = initialSlot * length
     const sequence = loopBar ? measure : steps
-    let next = 0
+    let next = initialSlot
     function tick() {
       // Count score time separately so changing listening speed never moves the cursor.
       const now = audio.now()
       const speed = playbackRate.current
       elapsed += (now - previous) * speed
       previous = now
-      const index = Math.max(0, Math.floor(elapsed / length))
+      const index = Math.max(initialSlot, Math.floor(elapsed / length))
       if (!loopBar && index >= sequence.length) {
         setPlaying(null)
+        if (origin) (reviewing ? setReviewPos : setCursor)(0)
         return
       }
-      setPlaying(loopBar ? first + (index % 8) : index)
+      const position = loopBar ? first + (index % 8) : index
+      setPlaying(position)
+      if (origin) (reviewing ? setReviewPos : setCursor)(position)
       // Queue the next pluck on the audio clock so frame timing doesn't set the tempo.
       next = Math.max(next, index)
       while (next * length <= elapsed + 0.12 * speed && (loopBar || next < sequence.length)) {
@@ -647,13 +672,24 @@ function Session({
     setReading({
       ...result,
       prior: preferences,
-      bpm: exercise?.bpm ?? estimateTempo(result.notes, draft.bpm),
+      bpm: exercise?.bpm ?? result.tempo.bpm,
+      offset: exercise ? 0 : result.tempo.offset,
+      easy: false,
     })
     window.scrollTo(0, 0)
   }
 
+  function align(nextBpm: number, offset: number) {
+    if (!reading) return
+    stopAll()
+    const time = reading.offset + (current * 30) / bpm
+    setReviewPos(Math.max(0, Math.round(((time - offset) * nextBpm) / 30)))
+    setReading({ ...reading, bpm: nextBpm, offset })
+  }
+
   function select(position: number, hear = false) {
     stopTab()
+    if (origin) player.current?.pause()
     if (reviewing) setReviewPos(position)
     else {
       setCursor(position)
@@ -668,11 +704,32 @@ function Session({
     }
   }
 
-  function edit(next: Step[], position: number, end = false, tempo = bpm, lengths = quarters) {
+  function hearLeap(markers: number[]) {
+    const target = markers.find((i) => i > current) ?? markers[0]
+    let before = target - 1
+    while (before > 0 && !tab[before].length) before--
+    select(target)
+    audio.unlock()
+    const start = audio.now()
+    const slot = 30 / bpm / rate
+    for (const i of [before, target]) {
+      const duration = slot * (quarters[Math.floor(i / 2)] ? 2 : 1)
+      tab[i].forEach(([s, f]) => audio.note(tuning[s - 1] + f, start + (i - before) * slot, duration, 0.6, s))
+    }
+  }
+
+  function edit(
+    next: Step[],
+    position: number,
+    end = false,
+    tempo = bpm,
+    lengths = quarters,
+    link: Origin | null = next.length === draft.steps.length ? (draft.origin ?? null) : null
+  ) {
     stopTab()
     setConfirmClear(false)
     setHistory((previous) => [...previous.slice(-29), { ...draft, cursor, row, atEnd, harmony: preferences }])
-    setDraft({ steps: next, bpm: tempo, quarters: exercise ? [] : lengths })
+    setDraft({ steps: next, bpm: tempo, quarters: exercise ? [] : lengths, origin: link ?? undefined })
     setCursor(position)
     setAtEnd(end)
   }
@@ -720,7 +777,7 @@ function Session({
     if (!last) return
     stopTab()
     setHistory(history.slice(0, -1))
-    setDraft({ steps: last.steps, bpm: last.bpm, quarters: last.quarters })
+    setDraft({ steps: last.steps, bpm: last.bpm, quarters: last.quarters, origin: last.origin })
     harmony.restore(last.harmony)
     setCursor(last.cursor)
     setRow(last.row)
@@ -826,7 +883,20 @@ function Session({
         course={course}
         switchMode={switchMode}
         shortcut={shortcut}
-        onRead={setDetected}
+        fallback={draft.bpm}
+        grid={
+          origin
+            ? { start: origin.start + origin.offset, end: origin.end, bpm, current, size: steps.length }
+            : null
+        }
+        onPosition={reviewing ? setReviewPos : setCursor}
+        onRead={(result) => {
+          setDetected(result)
+          if (!result) {
+            setDraft((d) => ({ ...d, origin: undefined }))
+            setHistory((stack) => stack.map((item) => ({ ...item, origin: undefined })))
+          }
+        }}
         reviewing={reviewing}
       />
       {discard && (
@@ -850,10 +920,103 @@ function Session({
         </Modal>
       )}
       <section className="tr-panel tr-editor" ref={studio} hidden={sourceOpen}>
-        {proposal && reading && (
-          <div className="tr-status">
-            <ScanLine size={18} />
-            {tracks[reading.track]} · 识别到 {proposal.count} 个可弹音 · 尚未写入
+        {(origin || reading) && (
+          <div className="tr-review">
+            {proposal && reading && (
+              <div className="tr-head">
+                <div className="tr-group">
+                  <strong>
+                    {tracks[reading.track]} · {proposal.count} 个音
+                  </strong>
+                  {reading.track === 'melody' && !exercise && (
+                    <div className="tr-speed">
+                      {['全音域', '低把位 0–8 品'].map((name, i) => (
+                        <button
+                          key={name}
+                          aria-pressed={reading.easy === !!i}
+                          onClick={() => {
+                            stopAll()
+                            setReading({ ...reading, easy: !!i })
+                          }}
+                        >
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {exercise && '尚未写入'}
+                </div>
+                {!exercise && (
+                  <div className="tr-group">
+                    <span className={reading.tempo.confident ? '' : 'tr-warning'}>
+                      {reading.tempo.confident
+                        ? '估测 ' + reading.tempo.bpm + ' BPM'
+                        : '拍点不确定，请核对谱速'}
+                    </span>
+                    <label title="第一格相对选区开头的时间。微调后会重新分格。">
+                      起拍 +
+                      <input
+                        key={reading.offset}
+                        aria-label="起拍偏移秒数"
+                        type="number"
+                        step={0.01}
+                        min={0}
+                        max={Math.min(2, reading.end - reading.start - 0.01)}
+                        defaultValue={reading.offset.toFixed(2)}
+                        onBlur={(e) => {
+                          if (e.target.value && e.target.validity.valid) align(bpm, e.target.valueAsNumber)
+                          else e.target.value = reading.offset.toFixed(2)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.currentTarget.blur()
+                        }}
+                      />
+                      秒
+                    </label>
+                    {(reading.offset !== reading.tempo.offset || bpm !== reading.tempo.bpm) && (
+                      <button
+                        className="tr-reset"
+                        onClick={() => align(reading.tempo.bpm, reading.tempo.offset)}
+                      >
+                        还原节拍
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {origin && (
+              <div className="tr-scrub">
+                <button onClick={() => select(0)} title="回到谱首" aria-label="回到谱首">
+                  <SkipBack size={14} />
+                </button>
+                <time>
+                  {timestamp(Math.min(origin.end, origin.start + origin.offset + (current * 30) / bpm))}
+                </time>
+                <div>
+                  <input
+                    aria-label={reading ? '识别谱位置' : '草稿位置'}
+                    type="range"
+                    min={0}
+                    max={steps.length - 1}
+                    value={current}
+                    onChange={(e) => select(e.target.valueAsNumber)}
+                  />
+                  {proposal?.review.map((i) => (
+                    <i key={i} style={{ left: (i * 100) / (steps.length - 1) + '%' }} />
+                  ))}
+                </div>
+                <time>{timestamp(origin.end)}</time>
+                {proposal && proposal.review.length > 0 && (
+                  <button
+                    title="播放跳进前后的两个音。两拍内跳进八度或跨八品时建议核对原音。"
+                    onClick={() => hearLeap(proposal.review)}
+                  >
+                    复听跳进 · {proposal.review.length} 处 <ChevronRight size={13} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
         <div className="tr-toolbar">
@@ -871,9 +1034,11 @@ function Session({
                     ? '循环第 ' + (bar + 1) + ' 小节'
                     : reviewing
                       ? '试听识别谱'
-                      : steps.length > 8
-                        ? '试听整谱'
-                        : '试听'}
+                      : origin
+                        ? '从此听谱'
+                        : steps.length > 8
+                          ? '试听整谱'
+                          : '试听'}
                 </>
               ) : (
                 <>
@@ -914,7 +1079,7 @@ function Session({
                       disabled={playing !== null || bpm === 40}
                       onClick={() =>
                         reading
-                          ? setReading({ ...reading, bpm: bpm - 1 })
+                          ? align(Math.max(40, bpm - 1), reading.offset)
                           : setDraft({ ...draft, bpm: Math.max(40, bpm - (exercise ? 1 : 5)) })
                       }
                       aria-label="降低速度"
@@ -930,12 +1095,13 @@ function Session({
                             type="number"
                             min={40}
                             max={200}
+                            step={0.01}
                             defaultValue={bpm}
                             disabled={playing !== null}
                             onBlur={(e) => {
                               const next = e.currentTarget.valueAsNumber
-                              if (Number.isInteger(next) && next >= 40 && next <= 200)
-                                setReading({ ...reading, bpm: next })
+                              if (e.target.validity.valid && Number.isFinite(next))
+                                align(next, reading.offset)
                               else e.currentTarget.value = String(bpm)
                             }}
                             onKeyDown={(e) => {
@@ -952,7 +1118,7 @@ function Session({
                       disabled={playing !== null || bpm === 200}
                       onClick={() =>
                         reading
-                          ? setReading({ ...reading, bpm: bpm + 1 })
+                          ? align(Math.min(200, bpm + 1), reading.offset)
                           : setDraft({ ...draft, bpm: Math.min(200, bpm + (exercise ? 1 : 5)) })
                       }
                       aria-label="提高速度"
@@ -995,9 +1161,10 @@ function Session({
                     const extra = suggestTab(
                       reading.notes,
                       draft.bpm,
-                      reading.end - reading.start,
-                      0,
-                      reading.track === 'melody'
+                      reading.end - reading.start - reading.offset,
+                      -reading.offset,
+                      reading.track === 'melody',
+                      reading.easy
                     )
                     const prior = Array.from(
                       { length: draft.steps.length / 2 },
@@ -1026,9 +1193,22 @@ function Session({
                     setOverwrite(true)
                     return
                   }
-                  const onset = steps.findIndex((step) => step.some((f) => f !== null))
-                  edit(steps, onset)
-                  setRow(steps[onset].findIndex((f) => f !== null))
+                  const position =
+                    origin && current ? current : steps.findIndex((step) => step.some((f) => f !== null))
+                  const alignment = origin && {
+                    start: origin.start,
+                    end: origin.end,
+                    offset: origin.offset,
+                    track: origin.track,
+                    easy: origin.easy,
+                  }
+                  edit(steps, position, false, bpm, quarters, alignment)
+                  setRow(
+                    Math.max(
+                      0,
+                      steps[position].findIndex((f) => f !== null)
+                    )
+                  )
                   setPerforming(false)
                   review(null, true)
                 }}
@@ -1064,9 +1244,11 @@ function Session({
               <span>
                 {practicing
                   ? '为对齐练习答案，预览锁定原谱速，选区外留空。可降倍速慢听。'
-                  : '先对照原音，调 BPM 让起音对齐拍点。写入后可逐格修正品号和时值。'}
+                  : reading?.easy
+                    ? '低把位只选 0–8 品能弹出的候选音，可能省略高音。切回全音域可对照。'
+                    : '拖动进度条，交替听原音和谱面。起拍调早晚，BPM 调快慢。'}
                 {reading?.track === 'melody'
-                  ? ' 旋律轨每格取一个音，和弦请用原音识别。'
+                  ? proposal.review.length > 0 && ' 橙色标记是值得核对的大跳。'
                   : proposal.omitted > 0 && '有 ' + proposal.omitted + ' 个音因重叠、指距或时间边界未写入。'}
                 {mismatch >= 0 && (
                   <span className="tr-warning">
@@ -1090,7 +1272,14 @@ function Session({
                 className="tr-action tr-danger"
                 onClick={() => {
                   harmony.reset()
-                  edit(exercise?.groups.map(() => strings.map(() => null)) ?? emptyBar(), 0, false, bpm, [])
+                  edit(
+                    exercise?.groups.map(() => strings.map(() => null)) ?? emptyBar(),
+                    0,
+                    false,
+                    bpm,
+                    [],
+                    null
+                  )
                   setRow(exercise ? exercise.groups[0][0][0] - 1 : 0)
                 }}
               >
@@ -1436,7 +1625,7 @@ function Session({
             className="tr-action"
             disabled={!hasNotes}
             onClick={() =>
-              downloadTab({ steps, bpm, quarters }, harmony.enabled ? harmony.chords : undefined)
+              downloadTab({ steps, bpm, quarters }, harmony.enabled ? harmony.chords : undefined, origin)
             }
           >
             <Download size={16} />
@@ -1467,13 +1656,17 @@ async function waveform(file: File) {
   const decoder = new OfflineAudioContext(1, 1, 22050)
   const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
   const samples = buffer.getChannelData(0)
+  const side = buffer.numberOfChannels === 2 ? new Float32Array(samples.length) : undefined
   for (let i = 1; i < buffer.numberOfChannels; i++) {
     const channel = buffer.getChannelData(i)
-    for (let j = 0; j < samples.length; j++) samples[j] += channel[j]
+    for (let j = 0; j < samples.length; j++) {
+      if (side) side[j] = (samples[j] - channel[j]) / 2
+      samples[j] += channel[j]
+    }
   }
   if (buffer.numberOfChannels > 1)
     for (let j = 0; j < samples.length; j++) samples[j] /= buffer.numberOfChannels
-  return { samples, path: wavePath(samples, 260) }
+  return { samples, side, path: wavePath(samples, 260) }
 }
 
 function SampleLoop({ begin }: { begin: () => void }) {
@@ -1566,6 +1759,9 @@ function SourcePlayer({
   shortcut,
   reviewing,
   onRead,
+  fallback,
+  grid,
+  onPosition,
 }: {
   visible: boolean
   source: RefObject<HTMLElement | null>
@@ -1583,6 +1779,9 @@ function SourcePlayer({
   shortcut: HTMLDivElement | null
   reviewing: boolean
   onRead: (reading: Reading | null) => void
+  fallback: number
+  grid: { start: number; end: number; bpm: number; current: number; size: number } | null
+  onPosition: (position: number) => void
 }) {
   const practicing = !!exercise
   const picker = useRef<HTMLInputElement>(null)
@@ -1592,6 +1791,8 @@ function SourcePlayer({
   )
   const [drag, setDrag] = useState(false)
   const [wave, setWave] = useState('')
+  const [side, setSide] = useState<Float32Array>()
+  const [busy, setBusy] = useState(false)
   const [samples, setSamples] = useState<Float32Array | null | undefined>(null)
   const [duration, setDuration] = useState(0)
   const [time, setTime] = useState(0)
@@ -1626,9 +1827,10 @@ function SourcePlayer({
       }
       if (file.size <= 60 * 1024 * 1024 && track.duration <= 1200) {
         waveform(file)
-          .then(({ path, samples }) => {
+          .then(({ path, samples, side }) => {
             if (active) {
               setWave(path)
+              setSide(side)
               setSamples(samples)
             }
           })
@@ -1662,8 +1864,11 @@ function SourcePlayer({
     let id: number
     function refresh() {
       if (!track) return
-      if (loop && track.currentTime >= end) track.currentTime = start
-      else if (onePass.current && track.currentTime >= end) {
+      if (!expanded && grid && track.currentTime >= grid.end) {
+        track.pause()
+        onePass.current = false
+      } else if (loop && (expanded || !grid) && track.currentTime >= end) track.currentTime = start
+      else if (onePass.current && (!grid || expanded) && track.currentTime >= end) {
         track.pause()
         track.currentTime = end
         onePass.current = false
@@ -1673,7 +1878,14 @@ function SourcePlayer({
     }
     id = requestAnimationFrame(refresh)
     return () => cancelAnimationFrame(id)
-  }, [playing, start, end, loop, player])
+  }, [playing, start, end, loop, player, grid, expanded])
+
+  useEffect(() => {
+    if (grid && !expanded && playing && !player.current?.paused) {
+      const slot = Math.floor(((time - grid.start) * grid.bpm) / 30)
+      onPosition(Math.min(grid.size - 1, Math.max(0, slot)))
+    }
+  }, [time, grid, expanded, playing, onPosition, player])
 
   function open(next: File | null | undefined) {
     if (next === undefined) return
@@ -1688,6 +1900,7 @@ function SourcePlayer({
       onRead(null)
       setPlaying(false)
       setSamples(null)
+      setSide(undefined)
       setWave('')
       setError('')
       setTime(0)
@@ -1716,7 +1929,11 @@ function SourcePlayer({
     if (!track) return
     stopTab()
     solo.current?.pause()
-    if (fromA || track.ended || (loop && (track.currentTime < start || track.currentTime >= end))) seek(start)
+    if (grid && !expanded) {
+      const target = grid.start + (fromA ? 0 : (grid.current * 30) / grid.bpm)
+      seek(target < grid.end ? target : Math.max(grid.start, grid.end - 30 / grid.bpm))
+    } else if (fromA || track.ended || (loop && (track.currentTime < start || track.currentTime >= end)))
+      seek(start)
     onePass.current = fromA && !loop
     track.play().catch((err) => {
       if (err.name !== 'AbortError') setError('播放失败，请重新选择音频。')
@@ -1784,7 +2001,7 @@ function SourcePlayer({
           setTime(e.currentTarget.currentTime)
         }}
         onEnded={() => {
-          if (loop) listen(true)
+          if (loop && (expanded || !grid)) listen(true)
         }}
       />
       {!file ? (
@@ -1795,9 +2012,9 @@ function SourcePlayer({
             </span>
             <strong>导入本地音频</strong>
             <small>
-              拖入 MP3、WAV 等录音，选一段自动扒谱。
+              拖入 MP3、WAV 或 FLAC，一键扒整曲或选段。
               <br />
-              多种乐器混在一起时，可以先分轨。
+              自动分轨、测速，生成可试听的六线谱。
             </small>
             <span className="tr-private">
               <LockKeyhole size={13} /> 音频只在本机处理
@@ -1923,7 +2140,8 @@ function SourcePlayer({
                 <div className="tr-group">
                   {duration > 30 && samples && (
                     <button
-                      className={end - start > 30.001 ? 'tr-action tr-primary' : 'tr-action'}
+                      className="tr-action"
+                      disabled={busy}
                       title="从播放位置向后选取最多 10 秒"
                       onClick={() =>
                         changeSource(() => {
@@ -1940,10 +2158,10 @@ function SourcePlayer({
                       取后 10 秒
                     </button>
                   )}
-                  <button className="tr-action" onClick={() => mark(true)}>
+                  <button className="tr-action" disabled={busy} onClick={() => mark(true)}>
                     设 A <small>{timestamp(start)}</small>
                   </button>
-                  <button className="tr-action" onClick={() => mark(false)}>
+                  <button className="tr-action" disabled={busy} onClick={() => mark(false)}>
                     设 B <small>{timestamp(end)}</small>
                   </button>
                   <button
@@ -1960,6 +2178,7 @@ function SourcePlayer({
                   </button>
                   <button
                     className="tr-reset"
+                    disabled={busy}
                     onClick={() =>
                       changeSource(() => {
                         setStart(0)
@@ -1994,6 +2213,11 @@ function SourcePlayer({
                 visible={visible}
                 key={start + '-' + end}
                 samples={samples}
+                side={side}
+                whole={start === 0 && end === duration}
+                fallback={fallback}
+                practice={practicing}
+                onBusy={setBusy}
                 start={start}
                 end={end}
                 solo={solo}
@@ -2003,19 +2227,19 @@ function SourcePlayer({
                 }}
                 rate={rate}
                 reviewing={reviewing}
-                onResult={(notes, track) => onRead({ notes, track, start, end })}
+                onResult={(result) => onRead({ ...result, start, end })}
               />
               {shortcut &&
                 createPortal(
                   <>
                     <button className="tr-action" onClick={() => listen(true)}>
-                      <SkipBack size={14} /> 重听选段
+                      <SkipBack size={14} /> {grid ? '原音从头' : '重听选段'}
                     </button>
                     <button
                       className="tr-action"
                       onClick={() => (playing ? player.current?.pause() : listen())}
                     >
-                      {playing ? '暂停原音' : '播放原音'}
+                      {playing ? '暂停原音' : grid ? '从此听原音' : '播放原音'}
                     </button>
                   </>,
                   shortcut
