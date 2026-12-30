@@ -1,0 +1,504 @@
+import { useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  BookOpen,
+  Check,
+  ChevronRight,
+  Clock3,
+  Flame,
+  Menu,
+  PencilLine,
+  Play,
+  SlidersHorizontal,
+  Volume1,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react'
+import '@fontsource-variable/outfit'
+import './style.css'
+import { audio } from './audio'
+import { dayKey, pad, read, save, shiftDate, touchPractice, useSaved } from './music'
+import { Modal, Sticker } from './ui'
+import Lab from './Board'
+import cat from './rockcat.webp'
+import { chapters } from './lessons'
+import Courses, { Lesson, lessons, nextLesson } from './Courses'
+import Ear from './Ear'
+import Jam from './Jam'
+import Transcribe from './Transcribe'
+import Tools from './Tools'
+
+const pages = [
+  ['home', '练习室'],
+  ['courses', '学习路线'],
+  ['ear', '听音训练'],
+  ['tab', '扒谱台'],
+  ['jam', '即兴伴奏'],
+  ['tools', '练琴工具'],
+]
+const shortcuts = [
+  ['听音训练', '音程、和弦与旋律', 'ear'],
+  ['扒谱工作台', '慢放、循环与记谱', 'tab'],
+  ['即兴伴奏', '和虚拟乐队合奏', 'jam'],
+  ['节拍器', '找到稳定的律动', 'tools/metro'],
+]
+
+function Brand() {
+  return (
+    <a href="#/home" className="brand" aria-label="FretLab 首页">
+      <svg width="37" height="40" viewBox="0 0 40 40" fill="none" aria-hidden>
+        <path d="M3 10Q6 2 23 2Q41 2 38 14Q36 26 26 36Q21 41 15 35Q1 22 3 10Z" fill="currentColor" />
+        <path d="M11 15v4m6-9v15m6-12v9m6-8v3" stroke="#111" strokeWidth="3.3" strokeLinecap="round" />
+      </svg>
+      <strong>
+        Fret<span>Lab</span>
+      </strong>
+    </a>
+  )
+}
+
+function Header({ page, profile }: { page: string; profile: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [volume, setVolume] = useSaved('volume', 0.8)
+  const [audible, rememberVolume] = useSaved('audible', 0.8)
+  const [showVolume, toggle] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const dismiss = () => {
+      setOpen(false)
+      toggle(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismiss()
+    }
+    window.addEventListener('hashchange', dismiss)
+    window.addEventListener('keydown', escape)
+    return () => {
+      window.removeEventListener('hashchange', dismiss)
+      window.removeEventListener('keydown', escape)
+    }
+  }, [])
+  useEffect(() => {
+    audio.setVolume(volume)
+    if (volume) rememberVolume(volume)
+    const set = (e: Event) => {
+      if (e.target instanceof HTMLAudioElement) e.target.volume = volume
+    }
+    document.querySelectorAll('audio').forEach((el) => (el.volume = volume))
+    document.addEventListener('play', set, true)
+    return () => document.removeEventListener('play', set, true)
+  }, [volume, rememberVolume])
+  useEffect(() => {
+    function outside(e: MouseEvent) {
+      if (ref.current && !e.composedPath().includes(ref.current)) {
+        toggle(false)
+        setOpen(false)
+      }
+    }
+    document.addEventListener('click', outside)
+    return () => document.removeEventListener('click', outside)
+  }, [])
+  const Icon = !volume ? VolumeX : volume < 0.5 ? Volume1 : Volume2
+  return (
+    <header>
+      <div ref={ref} className="wrap heading row spaced">
+        <Brand />
+        <nav className={open ? 'open' : ''}>
+          {pages.map(([id, title]) => (
+            <a
+              key={id}
+              href={'#/' + id}
+              className={page === id ? 'active' : ''}
+              onClick={() => {
+                setOpen(false)
+                toggle(false)
+              }}
+            >
+              {title}
+            </a>
+          ))}
+        </nav>
+        <div className="row head-actions">
+          <button
+            className="icon volume"
+            aria-label="音量设置"
+            onClick={() => {
+              toggle(!showVolume)
+              setOpen(false)
+            }}
+          >
+            <Icon size={22} />
+          </button>
+          {showVolume && (
+            <div className="vol-box row panel">
+              <button
+                className="icon"
+                aria-label={volume ? '静音' : '开启声音'}
+                onClick={() => setVolume(volume ? 0 : audible)}
+              >
+                <Icon size={19} />
+              </button>
+              <input
+                aria-label="音量"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={volume}
+                onChange={(e) => setVolume(+e.target.value)}
+              />
+              <small>{Math.round(volume * 100)}%</small>
+            </div>
+          )}
+          <i />
+          <button
+            className="avatar"
+            aria-label="我的练习记录"
+            onClick={() => {
+              profile()
+              toggle(false)
+              setOpen(false)
+            }}
+          >
+            <img src={cat} alt="" />
+          </button>
+          <button
+            className="icon menu"
+            aria-label="导航菜单"
+            onClick={() => {
+              setOpen(!open)
+              toggle(false)
+            }}
+          >
+            {open ? <X /> : <Menu />}
+          </button>
+        </div>
+      </div>
+    </header>
+  )
+}
+
+type Log = Record<string, number>
+
+function useLog() {
+  const [log, update] = useState(() => read<Log>('log', {}))
+  useEffect(() => {
+    let active = 0
+    let tick = Date.now()
+    const touch = () => {
+      active = Date.now()
+    }
+    const input = (e: Event) => {
+      if (document.querySelector('dialog[open]')) return
+      if (e.type === 'scroll') {
+        if (location.hash.startsWith('#/courses/')) touch()
+      } else if (
+        e.target instanceof Element &&
+        e.target.closest(
+          '.lesson-body button, .ear-game button, .tr-panel button, .tr-panel input, .tl-layout button, .tl-layout input, .hunt-row button, .chords button, .board-settings select, .theory-strip button'
+        )
+      )
+        touch()
+    }
+    function commit() {
+      const now = Date.now()
+      const listening = Array.from(document.querySelectorAll('audio')).some((el) => !el.paused)
+      if (!document.hidden && (now - active <= 30000 || listening)) {
+        const day = dayKey()
+        const data = read<Log>('log', {})
+        data[day] = (data[day] || 0) + Math.max(0, Math.min(2, (now - tick) / 1000))
+        save('log', data)
+        update(data)
+      }
+      tick = now
+    }
+    const timer = window.setInterval(commit, 1000)
+    document.addEventListener('click', input)
+    document.addEventListener('change', input)
+    window.addEventListener('practice', touch)
+    window.addEventListener('scroll', input)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('click', input)
+      document.removeEventListener('change', input)
+      window.removeEventListener('practice', touch)
+      window.removeEventListener('scroll', input)
+    }
+  }, [])
+  return log
+}
+
+function getStreak(log: Log) {
+  let days = 0
+  let offset = log[dayKey()] >= 60 ? 0 : 1
+  while (log[dayKey(shiftDate(-offset))] >= 60) {
+    days++
+    offset++
+  }
+  return days
+}
+
+function Week({ log }: { log: Log }) {
+  const today = (new Date().getDay() + 6) % 7
+  return (
+    <div className="week">
+      {[...'一二三四五六日'].map((day, i) => {
+        const d = shiftDate(i - today)
+        const count = Math.floor((log[dayKey(d)] || 0) / 60)
+        return (
+          <div key={i} title={dayKey(d) + ' · ' + count + ' 分钟'} className={i === today ? 'today' : ''}>
+            <span>{day}</span>
+            <b className={count ? 'done' : ''}>{count ? <Check size={15} strokeWidth={3} /> : d.getDate()}</b>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Daily({ log, goal, profile }: { log: Log; goal: number; profile: () => void }) {
+  const seconds = log[dayKey()] || 0
+  return (
+    <section className="panel daily">
+      <div className="row spaced">
+        <h2>今日练习</h2>
+        <button className="icon" aria-label="设置每日目标" onClick={profile}>
+          <PencilLine size={18} />
+        </button>
+      </div>
+      <div className="row time-block">
+        <div
+          className="goal-ring"
+          style={{
+            background:
+              'conic-gradient(var(--lime) ' + Math.min(100, (seconds / goal / 60) * 100) + '%, #36373c 0)',
+          }}
+        >
+          <div>{seconds >= goal * 60 ? <Check size={28} /> : <Zap size={27} fill="currentColor" />}</div>
+        </div>
+        <div>
+          <div className="time">
+            <strong>{Math.floor(seconds / 60)}</strong> / {goal} 分钟
+          </div>
+          <div className="streak">
+            <Flame size={16} fill="#ff9455" strokeWidth={1.6} /> 连续练习 <b>{getStreak(log)}</b> 天
+          </div>
+        </div>
+      </div>
+      <Week log={log} />
+    </section>
+  )
+}
+
+function Home({
+  completed,
+  last,
+  goal,
+  log,
+  profile,
+}: {
+  completed: number[]
+  last: number
+  goal: number
+  log: Log
+  profile: () => void
+}) {
+  const current = nextLesson(last, completed)
+  const item = lessons[current]
+  return (
+    <div className="home">
+      <div className="hero-grid">
+        <section className="hero">
+          <img className="cat" src={cat} alt="戴着耳机弹电吉他的黑猫" />
+          <div className="hero-copy">
+            <div className="chapter">
+              <BookOpen size={16} strokeWidth={2.4} />第 {pad(Math.floor(current / 4) + 1)} 章<span />{' '}
+              {chapters[Math.floor(current / 4)].title}
+              <span />第 {current + 1} 课
+            </div>
+            <h1 className={item.title.length > 7 ? 'long' : ''}>{item.title}</h1>
+            <p>{item.intro}</p>
+            <div className="row hero-bottom">
+              <a className="hero-cta" href={'#/courses/' + current}>
+                <Play size={15} fill="currentColor" />
+                {completed.length === lessons.length
+                  ? '复习课程'
+                  : completed.length || last >= 0
+                    ? '继续学习'
+                    : '开始学习'}
+              </a>
+              <span className="row">
+                <Clock3 size={16} />
+                {item.minutes} 分钟
+              </span>
+            </div>
+          </div>
+        </section>
+        <Daily log={log} goal={goal} profile={profile} />
+      </div>
+      <Lab />
+      <section className="quick">
+        <div className="row spaced">
+          <h2>专项练习</h2>
+          <a className="text-link" href="#/courses">
+            全部课程
+            <ChevronRight size={16} />
+          </a>
+        </div>
+        <div className="quick-grid">
+          {shortcuts.map(([title, sub, page], i) => (
+            <a href={'#/' + page} key={title} className="panel quick-link">
+              <Sticker n={i} />
+              <div>
+                <h3>{title}</h3>
+                <p>{sub}</p>
+              </div>
+              <ArrowUpRight size={17} />
+            </a>
+          ))}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function App() {
+  const [route, setRoute] = useState(location.hash)
+  const [path, query] = route.split('?')
+  const [, id, sub] = path.split('/')
+  const params = new URLSearchParams(query)
+  const from = Number(params.get('lesson') ?? -1)
+  const lesson = lessons[from] ? from : undefined
+  const page = pages.some((p) => p[0] === id) ? id : 'home'
+  const [completed, setCompleted] = useSaved<number[]>('done', [])
+  const [last, setLast] = useSaved('last', -1)
+  const [goal, setGoal] = useSaved('goal', 15)
+  const [profileOpen, showProfile] = useState(false)
+  const [draft, setDraft] = useState(goal)
+  const log = useLog()
+  function profile() {
+    setDraft(goal)
+    showProfile(true)
+  }
+  useEffect(() => {
+    const change = () => {
+      audio.stop()
+      showProfile(false)
+      setRoute(location.hash)
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', change)
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
+  const index = page === 'courses' && sub && lessons[+sub] ? +sub : -1
+  useEffect(() => {
+    if (index >= 0) {
+      setLast(index)
+      touchPractice()
+    }
+  }, [index, setLast])
+  return (
+    <>
+      <Header page={page} profile={profile} />
+      <main className="wrap" key={route}>
+        {lesson !== undefined && page !== 'courses' && (
+          <div className="lesson-return">
+            <a href={'#/courses/' + lesson}>
+              <ArrowLeft size={16} />
+              返回第 {lesson + 1} 课
+            </a>
+            <span>{lessons[lesson].title}</span>
+          </div>
+        )}
+        {page === 'home' &&
+          (lesson === undefined ? (
+            <Home {...{ completed, last, goal, log, profile }} />
+          ) : (
+            <Lab lesson={lesson} />
+          ))}
+        {page === 'courses' &&
+          (index < 0 ? (
+            <Courses {...{ last, completed }} />
+          ) : (
+            <Lesson
+              index={index}
+              done={completed.includes(index)}
+              complete={() => setCompleted((list) => (list.includes(index) ? list : [...list, index]))}
+            />
+          ))}
+        {page === 'ear' && <Ear lesson={lesson} />}
+        {page === 'tab' && <Transcribe lesson={lesson} />}
+        {page === 'jam' && <Jam lesson={lesson} />}
+        {page === 'tools' && (
+          <Tools
+            tab={sub}
+            lesson={lesson}
+            root={Number(params.get('root') ?? -1)}
+            type={Number(params.get('type') ?? -1)}
+          />
+        )}
+      </main>
+      <footer className="wrap row spaced">
+        <span>
+          FretLab <i>/</i> 吉他练习室
+        </span>
+        <button onClick={profile}>
+          练习记录 <ArrowRight size={14} />
+        </button>
+      </footer>
+      {profileOpen && (
+        <Modal title="我的练习记录" close={() => showProfile(false)}>
+          <div className="stats">
+            <div>
+              <strong>{Math.floor(Object.values(log).reduce((a, b) => a + b, 0) / 60)}</strong>
+              <small>累计分钟</small>
+            </div>
+            <div>
+              <strong>
+                {completed.length}
+                <small> / 24</small>
+              </strong>
+              <small>完成课程</small>
+            </div>
+            <div>
+              <strong>{getStreak(log)}</strong>
+              <small>连续天数</small>
+            </div>
+          </div>
+          <Week log={log} />
+          <h3 className="row">
+            <SlidersHorizontal size={18} /> 每日练习目标
+          </h3>
+          <div className="seg goal-options">
+            {[5, 10, 15, 20, 30, 45, 60].map((v) => (
+              <button key={v} className={v === draft ? 'on' : ''} onClick={() => setDraft(v)}>
+                {v}
+              </button>
+            ))}
+          </div>
+          <p className="muted">
+            今天已练习 {Math.floor((log[dayKey()] || 0) / 60)} 分 {Math.floor((log[dayKey()] || 0) % 60)}{' '}
+            秒，目标 {draft} 分钟。每天满 1 分钟点亮日历。记录本机前台学习和演奏时间，停止练习 30
+            秒后暂停计时。
+          </p>
+          <button
+            className="primary"
+            onClick={() => {
+              setGoal(draft)
+              showProfile(false)
+            }}
+          >
+            <Check size={17} />
+            保存目标
+          </button>
+        </Modal>
+      )}
+    </>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

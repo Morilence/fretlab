@@ -1,0 +1,1110 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  AudioLines,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Delete,
+  Download,
+  FileMusic,
+  Gauge,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  Repeat,
+  RotateCcw,
+  SkipBack,
+  Square,
+  Trash2,
+  Undo2,
+  Upload,
+} from 'lucide-react'
+import { audio, stringPCM } from './audio'
+import { lessons } from './Courses'
+import './transcribe.css'
+
+const strings = ['e', 'B', 'G', 'D', 'A', 'E']
+const tuning = [64, 59, 55, 50, 45, 40]
+const draftKey = 'guitar:transcribe:tab-v1'
+type Step = (number | null)[]
+type Draft = { steps: Step[]; bpm: number }
+
+function emptyBar(): Step[] {
+  return Array.from({ length: 8 }, () => strings.map(() => null))
+}
+
+type Exercise = {
+  name: string
+  groups: number[][][]
+  bpm: number
+  stride: number
+  hint: string
+  lesson?: number
+}
+
+const basic: Exercise = {
+  name: '听音练习 · 2 弦上的三个音',
+  groups: [0, 1, 0, 3, 1, 3, 3, 0].map((f) => [[2, f]]),
+  bpm: 80,
+  stride: 1,
+  hint: '先慢放听一遍，用 2 弦 0、1、3 品填满八格，再核对答案。',
+}
+
+function dictation(lesson?: number): Exercise {
+  if (lesson === undefined || lesson < 16 || lesson > 19) return basic
+  const { title, demo } = lessons[lesson]
+  // The course clock advances one column at a time. The TAB editor uses eighth notes.
+  const stride = lesson === 16 ? 1 : 2
+  const groups: number[][][] = Array.from(
+    { length: Math.ceil((demo.steps.length * stride) / 8) * 8 },
+    () => []
+  )
+  demo.steps.forEach((chord, i) => {
+    groups[i * stride] = chord
+  })
+  return {
+    name: '第 ' + (lesson + 1) + ' 课 · ' + title,
+    groups,
+    bpm: (demo.bpm * stride) / 2,
+    stride,
+    lesson,
+    hint: [
+      '用 4 弦空弦记下每次拨弦。听到停顿时，点下一处起音所在的格子。',
+      '从 3 弦 5 品出发，每拍一个音。自动移格每次前进一拍，共六个音，最后两拍留空。',
+      '先找两个小节开头的低音。再找每拍的高音，最后一拍把和弦的音填在同一列。',
+      '每小节用第 1、3、5、7 格记四拍。先填低音，再把同时响起的高音写在同一列。',
+    ][lesson - 16],
+  }
+}
+
+function makeExercise(exercise: Exercise) {
+  const rate = 44100
+  const slot = (rate * 30) / exercise.bpm
+  const size = Math.round(slot * exercise.groups.length) * 2
+  const data = new DataView(new ArrayBuffer(44 + size))
+  // Mono, 16-bit PCM. A local WAV uses the same speed and loop controls as imports.
+  data.setUint32(0, 0x52494646) // RIFF
+  data.setUint32(4, 36 + size, true)
+  data.setUint32(8, 0x57415645) // WAVE
+  data.setUint32(12, 0x666d7420) // fmt
+  data.setUint32(16, 16, true)
+  data.setUint16(20, 1, true)
+  data.setUint16(22, 1, true)
+  data.setUint32(24, rate, true)
+  data.setUint32(28, rate * 2, true)
+  data.setUint16(32, 2, true)
+  data.setUint16(34, 16, true)
+  data.setUint32(36, 0x64617461) // data
+  data.setUint32(40, size, true)
+  const notes = new Map<string, Float32Array>()
+  exercise.groups.forEach((group, i) => {
+    if (!group.length) return
+    const voices = group.map(([s, f]) => {
+      const key = s + '-' + f
+      if (!notes.has(key)) notes.set(key, stringPCM(tuning[s - 1] + f, false, s))
+      return notes.get(key)!
+    })
+    const start = Math.round(i * slot)
+    const end = Math.round((i + exercise.stride) * slot)
+    const gain = 32767 / Math.sqrt(voices.length)
+    for (let j = start; j < end; j++) {
+      let sum = 0
+      for (const voice of voices) sum += voice[j - start]
+      const fade = Math.min(1, (end - j) / 1800)
+      data.setInt16(44 + j * 2, gain * Math.tanh(sum) * fade, true)
+    }
+  })
+  return new File([data.buffer], exercise.name + '.wav', { type: 'audio/wav' })
+}
+
+function CheckExercise({
+  steps,
+  exercise,
+  locate,
+}: {
+  steps: Step[]
+  exercise: Exercise
+  locate: (i: number) => void
+}) {
+  const [checked, setChecked] = useState(false)
+  const [reveal, setReveal] = useState(false)
+  const missed: { index: number; detail: string }[] = []
+  let total = 0
+  const numbered = (i: number) =>
+    steps.length > 8 ? `第 ${Math.floor(i / 8) + 1} 小节第 ${(i % 8) + 1} 格` : `第 ${i + 1} 格`
+  steps.forEach((step, i) => {
+    const expected = exercise.groups[i].map(([s, f]) => tuning[s - 1] + f)
+    const pitches = step.flatMap((fret, s) => (fret === null ? [] : [tuning[s] + fret]))
+    if (expected.length) total++
+    if (pitches.sort().join() !== expected.sort().join()) {
+      const diff = pitches.length - expected.length
+      const detail = diff === 0 ? '音高不同' : diff > 0 ? '多了 ' + diff + ' 个音' : '少了 ' + -diff + ' 个音'
+      missed.push({ index: i, detail })
+    }
+  })
+  return (
+    <div className="tr-challenge">
+      <div className="tr-head">
+        <div>
+          <strong>
+            {exercise.name} · {exercise.bpm} BPM
+          </strong>
+          <p>按每格的音高核对，换弦弹出相同音高也算对。{steps.length > 8 ? '两个小节一起检查。' : ''}</p>
+        </div>
+        <div className="tr-group">
+          <button className="tr-action tr-primary" onClick={() => setChecked(!checked)}>
+            {checked ? '收起结果' : steps.length > 8 ? '核对两小节' : '核对本节'}
+          </button>
+          <button className="tr-action" onClick={() => setReveal(!reveal)}>
+            {reveal ? '隐藏品号' : '显示品号'}
+          </button>
+        </div>
+      </div>
+      {checked &&
+        (missed.length ? (
+          <div className="tr-corrections">
+            <p role="status">
+              <strong>还有 {missed.length} 格需要修改</strong>　点下方提示，回到对应位置。
+            </p>
+            {missed.map(({ index, detail }) => (
+              <button key={index} className="tr-action" onClick={() => locate(index)}>
+                {numbered(index)} · {detail}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p role="status">
+            <strong>
+              {exercise === basic ? '答对' : '起音格正确'} {total} / {total}
+            </strong>
+            {'　'}全对！试试关掉提示，跟着原速再弹一遍。
+          </p>
+        ))}
+      {reveal &&
+        (exercise === basic ? (
+          <p>
+            2 弦参考品号　<b>{exercise.groups.map((g) => g[0][1]).join('　')}</b>
+          </p>
+        ) : (
+          <div className="tr-answers">
+            {exercise.groups.map(
+              (group, i) =>
+                group.length > 0 && (
+                  <p key={i}>
+                    <strong>{numbered(i)}</strong>　{group.map(([s, f]) => s + ' 弦 ' + f + ' 品').join('、')}
+                  </p>
+                )
+            )}
+            <p>其余格子留空。</p>
+          </div>
+        ))}
+    </div>
+  )
+}
+
+function readDraft(key: string, exercise?: Exercise) {
+  const stride = exercise?.stride ?? 1
+  try {
+    const draft = JSON.parse(localStorage.getItem(key) || 'null')
+    if (
+      draft &&
+      Number.isInteger(draft.bpm) &&
+      draft.bpm >= 40 &&
+      draft.bpm <= 200 &&
+      Array.isArray(draft.steps) &&
+      draft.steps.length &&
+      (!exercise || draft.steps.length === exercise.groups.length) &&
+      draft.steps.length % 8 === 0 &&
+      draft.steps.every(
+        (step: Step) =>
+          Array.isArray(step) &&
+          step.length === 6 &&
+          step.every((fret) => fret === null || (Number.isInteger(fret) && fret >= 0 && fret <= 24))
+      )
+    ) {
+      const steps: Step[] = draft.steps
+      const cursor =
+        Number.isInteger(draft.cursor) && draft.cursor >= 0 && draft.cursor < steps.length
+          ? Number(draft.cursor)
+          : 0
+      const row =
+        Number.isInteger(draft.row) && draft.row >= 0 && draft.row < strings.length ? Number(draft.row) : 0
+      return {
+        steps,
+        bpm: Number(draft.bpm),
+        cursor,
+        row,
+        advance: draft.advance !== false,
+        atEnd: draft.atEnd === true && cursor >= steps.length - stride && steps[cursor][row] !== null,
+      }
+    }
+  } catch {
+    // Local storage may be unavailable when the page is opened directly from disk.
+  }
+  return {
+    steps: exercise?.groups.map(() => strings.map(() => null)) ?? emptyBar(),
+    bpm: exercise?.bpm ?? 80,
+    cursor: 0,
+    row: exercise ? exercise.groups[0][0][0] - 1 : 0,
+    advance: !exercise?.groups.some((g) => g.length > 1),
+    atEnd: false,
+  }
+}
+
+function downloadTab({ steps, bpm }: Draft) {
+  const rows = [`Standard tuning (E A D G B e)  |  4/4  |  ${bpm} BPM  |  1 slot = 1/8 note`, '']
+  for (let index = 0; index < steps.length; index += 16) {
+    const chunk = steps.slice(index, index + 16)
+    const bar = chunk
+      .map((_, i) => (i % 2 ? ' &  ' : ` ${(i % 8) / 2 + 1}  `) + (i % 8 === 7 ? ' ' : ''))
+      .join('')
+    rows.push('  ' + bar)
+    strings.forEach((label, s) => {
+      rows.push(
+        label +
+          '|' +
+          chunk
+            .map((step, i) => String(step[s] ?? '').padStart(2, '-') + '--' + (i % 8 === 7 ? '|' : ''))
+            .join('')
+      )
+    })
+    rows.push('')
+  }
+  const url = URL.createObjectURL(new Blob([rows.join('\r\n')], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'guitar-tab.txt'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export default function Transcribe({ lesson }: { lesson?: number }) {
+  const [exercise] = useState(() => dictation(lesson))
+  const [practicing, setPracticing] = useState(exercise !== basic)
+  return (
+    <div className="tr-studio">
+      <header className="tr-intro">
+        <h1>扒谱工作台</h1>
+        <p>
+          {practicing
+            ? exercise.hint
+            : '从两三秒的短句开始。先哼出旋律，再用吉他找到第一个音，一格一格把它记下来。'}
+        </p>
+      </header>
+      {/* Keep the imported track, A/B markers and undo history when trying the exercise. */}
+      <div className="tr-session" hidden={practicing}>
+        <Session course={exercise !== basic} switchMode={() => setPracticing(true)} />
+      </div>
+      {practicing && (
+        <Session exercise={exercise} course={exercise !== basic} switchMode={() => setPracticing(false)} />
+      )}
+    </div>
+  )
+}
+
+function Session({
+  exercise,
+  course,
+  switchMode,
+}: {
+  exercise?: Exercise
+  course: boolean
+  switchMode: () => void
+}) {
+  const practicing = !!exercise
+  const stride = exercise?.stride ?? 1
+  const key = exercise ? draftKey + '-' + (exercise.lesson ?? 'basic') : draftKey
+  const player = useRef<HTMLAudioElement>(null)
+  const [shortcut, setShortcut] = useState<HTMLDivElement | null>(null)
+  const [initial] = useState(() => readDraft(key, exercise))
+  const [{ steps, bpm }, setDraft] = useState<Draft>(initial)
+  const [saved, setSaved] = useState(true)
+  const [cursor, setCursor] = useState(initial.cursor)
+  const [row, setRow] = useState(initial.row)
+  const [advance, setAdvance] = useState(initial.advance)
+  const [atEnd, setAtEnd] = useState(initial.atEnd)
+  const [loopBar, setLoopBar] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
+  const [history, setHistory] = useState<{ steps: Step[]; cursor: number; row: number; atEnd: boolean }[]>([])
+  const [playing, setPlaying] = useState<number | null>(null)
+  const animation = useRef(0)
+  const current = playing ?? cursor
+  const bar = Math.floor(current / 8)
+  const first = bar * 8
+  const measure = steps.slice(first, first + 8)
+  const hasNotes = steps.some((step) => step.some((note) => note !== null))
+  const hasSound = loopBar ? measure.some((step) => step.some((note) => note !== null)) : hasNotes
+  const dirty = (!practicing && steps.length > 8) || hasNotes
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify({ steps, bpm, cursor, row, advance, atEnd }))
+      setSaved(true)
+    } catch {
+      setSaved(false)
+    }
+  }, [steps, bpm, cursor, row, advance, atEnd, key])
+
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(animation.current)
+      audio.stop()
+    },
+    []
+  )
+
+  function stopTab() {
+    cancelAnimationFrame(animation.current)
+    audio.stop()
+    setPlaying(null)
+  }
+
+  function playTab() {
+    if (playing !== null) {
+      stopTab()
+      return
+    }
+    player.current?.pause()
+    audio.unlock()
+    audio.stop()
+    const start = audio.now() + 0.03
+    const length = 30 / bpm
+    const sequence = loopBar ? measure : steps
+    let next = 0
+    function tick() {
+      const elapsed = audio.now() - start
+      const index = Math.max(0, Math.floor(elapsed / length))
+      if (!loopBar && index >= sequence.length) {
+        setPlaying(null)
+        return
+      }
+      setPlaying(loopBar ? first + (index % 8) : index)
+      // Queue the next pluck on the audio clock so frame timing doesn't set the tempo.
+      next = Math.max(next, index)
+      while (next * length <= elapsed + 0.12 && (loopBar || next < sequence.length)) {
+        const chord = sequence[next % sequence.length]
+        const gain = 0.84 / Math.sqrt(Math.max(1, chord.filter((f) => f !== null).length))
+        chord.forEach((fret, s) => {
+          if (fret !== null)
+            audio.note(
+              tuning[s] + fret,
+              start + next * length,
+              length * (stride === 2 ? 2 : 1.65),
+              gain,
+              s + 1
+            )
+        })
+        next++
+      }
+      animation.current = requestAnimationFrame(tick)
+    }
+    tick()
+  }
+
+  function edit(next: Step[], position: number, end = false) {
+    stopTab()
+    setConfirmClear(false)
+    setHistory((previous) => [...previous.slice(-29), { steps, cursor, row, atEnd }])
+    setDraft({ steps: next, bpm })
+    setCursor(position)
+    setAtEnd(end)
+  }
+
+  function chooseFret(fret: number | null) {
+    const move = advance && fret !== null
+    const append = atEnd && move && !practicing
+    const next = append ? [...steps, ...emptyBar()] : steps.slice()
+    const index = append ? steps.length : cursor
+    next[index] = next[index].slice()
+    next[index][row] = fret
+    const end = move && index + stride >= next.length
+    edit(next, move && !end ? index + stride : index, end)
+    if (fret !== null) {
+      audio.unlock()
+      audio.note(tuning[row] + fret, undefined, undefined, undefined, row + 1)
+    }
+  }
+
+  function undo() {
+    const last = history[history.length - 1]
+    if (!last) return
+    stopTab()
+    setHistory(history.slice(0, -1))
+    setDraft({ steps: last.steps, bpm })
+    setCursor(last.cursor)
+    setRow(last.row)
+    setAtEnd(last.atEnd && advance)
+    setConfirmClear(false)
+  }
+
+  return (
+    <>
+      <SourcePlayer
+        player={player}
+        stopTab={stopTab}
+        exercise={exercise}
+        course={course}
+        switchMode={switchMode}
+        shortcut={shortcut}
+      />
+      <section className="tr-panel">
+        <div className="tr-head">
+          <h2>
+            <span>02</span> {practicing ? '听写练习谱' : '六线谱草稿'}
+          </h2>
+          <div className="tr-group">
+            {practicing ? (
+              <span className="tr-status">
+                {saved ? '练习谱单独保存，不影响个人草稿' : '无法自动保存，请导出备份'}
+              </span>
+            ) : (
+              <span className={saved ? 'tr-status' : 'tr-warning'}>
+                {saved ? (
+                  <>
+                    <Check size={14} /> 已保存在本机
+                  </>
+                ) : (
+                  '无法自动保存，请导出备份'
+                )}
+              </span>
+            )}
+            <button className="tr-action" disabled={!hasNotes} onClick={() => downloadTab({ steps, bpm })}>
+              <Download size={16} /> 导出 TAB
+            </button>
+          </div>
+        </div>
+        <div className="tr-toolbar">
+          <div className="tr-group">
+            <button
+              className="tr-action tr-primary"
+              onClick={playTab}
+              disabled={!hasSound}
+              title={hasSound ? '' : '先在谱上记下一个音'}
+            >
+              {playing === null ? (
+                <>
+                  <Play size={15} fill="currentColor" />
+                  {loopBar ? '试听本节' : steps.length > 8 ? '试听整谱' : '试听'}
+                </>
+              ) : (
+                <>
+                  <Square size={13} fill="currentColor" />
+                  停止
+                </>
+              )}
+            </button>
+            <button
+              className="tr-action"
+              onClick={() => setLoopBar(!loopBar)}
+              aria-pressed={loopBar}
+              disabled={playing !== null}
+            >
+              <Repeat size={15} /> 单节循环
+            </button>
+            <div className="tr-bpm">
+              <button
+                disabled={playing !== null || bpm === 40}
+                onClick={() => setDraft({ steps, bpm: Math.max(40, bpm - (exercise ? 1 : 5)) })}
+                aria-label="降低速度"
+              >
+                <Minus size={15} />
+              </button>
+              <span>{bpm} BPM</span>
+              <button
+                disabled={playing !== null || bpm === 200}
+                onClick={() => setDraft({ steps, bpm: Math.min(200, bpm + (exercise ? 1 : 5)) })}
+                aria-label="提高速度"
+              >
+                <Plus size={15} />
+              </button>
+            </div>
+          </div>
+          <div className="tr-group">
+            <button className="tr-action" onClick={undo} disabled={!history.length || playing !== null}>
+              <Undo2 size={15} /> 撤销
+            </button>
+            <button
+              className="tr-action"
+              disabled={!dirty || playing !== null}
+              onClick={() => setConfirmClear(!confirmClear)}
+            >
+              <Trash2 size={15} /> 清空
+            </button>
+          </div>
+        </div>
+        {confirmClear && (
+          <div className="tr-confirm">
+            <span>确定清空全部小节？可先导出一份备份。</span>
+            <div className="tr-group">
+              <button className="tr-action" onClick={() => setConfirmClear(false)}>
+                取消
+              </button>
+              <button
+                className="tr-action tr-danger"
+                onClick={() => {
+                  edit(exercise?.groups.map(() => strings.map(() => null)) ?? emptyBar(), 0)
+                  setRow(exercise ? exercise.groups[0][0][0] - 1 : 0)
+                }}
+              >
+                确认清空
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="tr-workspace">
+          <div className="tr-sheet">
+            <div className="tr-head">
+              <div className="tr-pager">
+                <button
+                  aria-label="上一小节"
+                  disabled={bar === 0 || playing !== null}
+                  onClick={() => {
+                    setCursor(first - 8)
+                    setAtEnd(false)
+                  }}
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <span>
+                  第 {bar + 1} / {steps.length / 8} 小节
+                </span>
+                <button
+                  aria-label="下一小节"
+                  disabled={first + 8 >= steps.length || playing !== null}
+                  onClick={() => {
+                    setCursor(first + 8)
+                    setAtEnd(false)
+                  }}
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+              {practicing ? (
+                <span className="tr-status">每格半拍</span>
+              ) : (
+                <button
+                  className="tr-add"
+                  onClick={() => edit([...steps, ...emptyBar()], steps.length)}
+                  disabled={playing !== null}
+                >
+                  <Plus size={15} /> 加一小节
+                </button>
+              )}
+            </div>
+            <div className="tr-tab">
+              <div className="tr-labels">
+                <span>4/4</span>
+                {strings.map((s, i) => (
+                  <span key={s}>
+                    {i + 1} <b>{s}</b>
+                  </span>
+                ))}
+              </div>
+              {measure.map((step, i) => (
+                <div key={i} className={current === first + i ? 'tr-column tr-selected' : 'tr-column'}>
+                  <span>{i % 2 ? '&' : i / 2 + 1}</span>
+                  {step.map((fret, s) => (
+                    <button
+                      key={s}
+                      aria-label={`${s + 1} 弦第 ${i + 1} 格，${fret === null ? '空白' : `${fret} 品`}`}
+                      aria-pressed={playing === null && current === first + i && row === s}
+                      className={fret === null ? '' : 'tr-filled'}
+                      style={{ '--tr-size': (s + 3) / 3 + 'px' } as React.CSSProperties}
+                      onClick={() => {
+                        stopTab()
+                        setAtEnd(false)
+                        setCursor(first + i)
+                        setRow(s)
+                        if (fret !== null) {
+                          audio.unlock()
+                          audio.note(tuning[s] + fret, undefined, undefined, undefined, s + 1)
+                        }
+                      }}
+                    >
+                      <span>
+                        {fret ?? (current === first + i && row === s && playing === null ? '+' : '')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <div ref={setShortcut} className="tr-shortcuts" />
+          </div>
+          <div className="tr-keypad">
+            <div className="tr-head">
+              <strong>
+                {row + 1} 弦 · {atEnd && !practicing ? '下节第 1 格' : '第 ' + ((cursor % 8) + 1) + ' 格'}
+              </strong>
+              <button
+                aria-pressed={advance}
+                className="tr-switch"
+                onClick={() => {
+                  setAdvance(!advance)
+                  setAtEnd(false)
+                }}
+              >
+                {stride === 2 ? '自动移一拍' : '自动移格'}
+                <i />
+              </button>
+            </div>
+            <div className="tr-keys" aria-label="选择品号">
+              {Array.from({ length: 25 }, (_, fret) => (
+                <button
+                  key={fret}
+                  aria-pressed={!atEnd && steps[cursor][row] === fret}
+                  disabled={playing !== null || (practicing && atEnd)}
+                  onClick={() => chooseFret(fret)}
+                >
+                  {fret}
+                </button>
+              ))}
+            </div>
+            <button
+              className="tr-action tr-erase"
+              onClick={() => chooseFret(null)}
+              disabled={steps[cursor][row] === null || playing !== null}
+            >
+              <Delete size={16} /> {atEnd ? '擦除末格音' : '擦除选中音'}
+            </button>
+          </div>
+        </div>
+        {atEnd && (
+          <p className="tr-next">
+            {practicing
+              ? '已到练习末尾。点选谱面可修改，或在下方核对。'
+              : '再输入品号将新建下一小节。点选谱面可修改原格。'}
+          </p>
+        )}
+        {practicing && (
+          <CheckExercise
+            steps={steps}
+            exercise={exercise}
+            locate={(i) => {
+              stopTab()
+              setCursor(i)
+              setAtEnd(false)
+              const line = steps[i].findIndex(
+                (f, s) =>
+                  f !== null && !exercise.groups[i].some(([string, fret]) => string === s + 1 && f === fret)
+              )
+              setRow(line >= 0 ? line : exercise.groups[i].find(([s]) => steps[i][s - 1] === null)![0] - 1)
+              shortcut?.closest('.tr-sheet')?.scrollIntoView({ block: 'center' })
+            }}
+          />
+        )}
+        <p className="tr-hint">
+          先点谱上的弦和位置，再选品号。最上面是 1 弦，0
+          代表空弦。每格半拍，整列留空表示没有新的拨弦，同列多个音会一起响。
+        </p>
+      </section>
+    </>
+  )
+}
+
+function timestamp(seconds: number) {
+  const n = Math.round(seconds * 10)
+  return `${Math.floor(n / 600)}:${String(Math.floor(n / 10) % 60).padStart(2, '0')}.${n % 10}`
+}
+
+async function waveform(file: File) {
+  // Keep playback independent of waveform decoding for long files and unsupported codecs.
+  const decoder = new OfflineAudioContext(1, 1, 16000)
+  const buffer = await decoder.decodeAudioData(await file.arrayBuffer())
+  const samples = buffer.getChannelData(0)
+  const peaks = Array.from({ length: 260 }, (_, i) => {
+    const end = ((i + 1) * samples.length) / 260
+    let peak = 0
+    for (let x = Math.floor((i * samples.length) / 260); x < end; x++) {
+      peak = Math.max(peak, Math.abs(samples[x]))
+    }
+    return peak
+  })
+  const max = Math.max(0.01, ...peaks)
+  return peaks
+    .map((peak, i) => {
+      const h = Math.round((peak / max) * 35) + 1
+      return `M${i * 4 + 2} ${40 - h}v${2 * h}`
+    })
+    .join('')
+}
+
+function SourcePlayer({
+  player,
+  stopTab,
+  exercise,
+  course,
+  switchMode,
+  shortcut,
+}: {
+  player: RefObject<HTMLAudioElement | null>
+  stopTab: () => void
+  exercise?: Exercise
+  course: boolean
+  switchMode: () => void
+  shortcut: HTMLDivElement | null
+}) {
+  const practicing = !!exercise
+  const picker = useRef<HTMLInputElement>(null)
+  const [file, setFile] = useState<File | null>(() => (exercise ? makeExercise(exercise) : null))
+  const [drag, setDrag] = useState(false)
+  const [wave, setWave] = useState('')
+  const [duration, setDuration] = useState(0)
+  const [time, setTime] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [rate, setRate] = useState(1)
+  const [start, setStart] = useState(0)
+  const [end, setEnd] = useState(0)
+  const [loop, setLoop] = useState(false)
+  const [outside, setOutside] = useState(false)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!file || !player.current) return
+    const track = player.current
+    let active = true
+    const url = URL.createObjectURL(file)
+    track.src = url
+    track.preservesPitch = true
+    track.onloadedmetadata = () => {
+      if (!Number.isFinite(track.duration) || track.duration <= 0) {
+        setError('无法获取时长，请换一份 MP3 或 WAV 音频。')
+        return
+      }
+      setDuration(track.duration)
+      setEnd(track.duration)
+      if (file.size <= 60 * 1024 * 1024 && track.duration <= 1200) {
+        waveform(file)
+          .then((path) => {
+            if (active) setWave(path)
+          })
+          .catch(() => {})
+      }
+    }
+    track.onerror = () => {
+      setError('这份音频无法播放，请换一份 MP3 或 WAV 文件。')
+      setPlaying(false)
+    }
+    return () => {
+      active = false
+      track.onloadedmetadata = null
+      track.onerror = null
+      track.pause()
+      track.removeAttribute('src')
+      track.load()
+      URL.revokeObjectURL(url)
+    }
+  }, [file, player])
+
+  useEffect(() => {
+    if (player.current) player.current.playbackRate = rate
+  }, [file, rate, player])
+
+  useEffect(() => {
+    const track = player.current
+    if (!playing || !track) return
+    let id: number
+    function refresh() {
+      if (!track) return
+      if (loop && track.currentTime >= end) track.currentTime = start
+      setTime(track.currentTime)
+      id = requestAnimationFrame(refresh)
+    }
+    id = requestAnimationFrame(refresh)
+    return () => cancelAnimationFrame(id)
+  }, [playing, start, end, loop, player])
+
+  function open(next?: File) {
+    if (!next) return
+    if (practicing) {
+      setError('先回到我的草稿，再导入自己的音频。')
+      return
+    }
+    stopTab()
+    player.current?.pause()
+    setPlaying(false)
+    setWave('')
+    setError('')
+    setTime(0)
+    setDuration(0)
+    setStart(0)
+    setEnd(0)
+    setLoop(false)
+    setOutside(false)
+    setFile(next)
+  }
+
+  function seek(value: number) {
+    if (!player.current) return
+    player.current.currentTime = value
+    const left = value < start || value > end
+    if (loop && left) setLoop(false)
+    setOutside(left && (loop || outside))
+    setError('')
+    setTime(value)
+  }
+
+  function listen(fromA = false) {
+    const track = player.current
+    if (!track) return
+    stopTab()
+    if (fromA || track.ended || (loop && (track.currentTime < start || track.currentTime >= end))) seek(start)
+    track.play().catch((err) => {
+      if (err.name !== 'AbortError') setError('播放失败，请重新选择音频。')
+    })
+  }
+
+  function mark(a: boolean) {
+    const point = player.current?.currentTime ?? time
+    if (Math.round((a ? end - point : point - start) * 1000) < 200) {
+      setError('请让 A 点比 B 点至少早 0.2 秒。想换一段，可以先重置选区。')
+      return
+    }
+    setError('')
+    setOutside(false)
+    if (a) setStart(point)
+    else {
+      setEnd(point)
+      setLoop(true)
+    }
+  }
+
+  return (
+    <section
+      className={drag ? 'tr-panel tr-source tr-drag' : 'tr-panel tr-source'}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDrag(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrag(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDrag(false)
+        open(e.dataTransfer.files[0])
+      }}
+    >
+      <input
+        ref={picker}
+        hidden
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg"
+        onChange={(e) => {
+          open(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
+      <audio
+        ref={player}
+        preload="metadata"
+        onPlay={() => setPlaying(true)}
+        onPause={(e) => {
+          setPlaying(false)
+          setTime(e.currentTarget.currentTime)
+        }}
+        onEnded={() => {
+          if (loop) listen(true)
+        }}
+      />
+      <div className="tr-head">
+        <h2>
+          <span>01</span> {practicing ? '练习音频' : '原曲慢放'}
+        </h2>
+        <div className="tr-group">
+          {!practicing &&
+            (file ? (
+              <button className="tr-action" onClick={() => picker.current?.click()}>
+                <Upload size={15} /> 更换音频
+              </button>
+            ) : (
+              <span className="tr-status">音频只在本机播放</span>
+            ))}
+          <button
+            className="tr-action tr-primary"
+            onClick={() => {
+              stopTab()
+              player.current?.pause()
+              switchMode()
+            }}
+          >
+            {practicing ? <ChevronLeft size={16} /> : <AudioLines size={16} />}
+            {practicing ? '回到我的草稿' : course ? '回到本课练习' : '试试练习音频'}
+          </button>
+        </div>
+      </div>
+      {!file ? (
+        <button className="tr-drop" onClick={() => picker.current?.click()}>
+          <span>
+            <AudioLines size={25} />
+          </span>
+          <div>
+            <strong>导入本地音频</strong>
+            <small>点此选择或拖入 MP3、WAV 等音频文件，慢放不变调</small>
+          </div>
+        </button>
+      ) : (
+        <>
+          <div className="tr-track">
+            <FileMusic size={16} />
+            <span>{file.name}</span>
+            {duration > 0 ? (
+              <time>
+                {timestamp(time)} <span>/ {timestamp(duration)}</span>
+              </time>
+            ) : (
+              !error && <small>正在读取…</small>
+            )}
+          </div>
+          {duration > 0 && (
+            <>
+              <div className="tr-wave">
+                {wave && (
+                  <svg width="100%" height="100%" viewBox="0 0 1040 80" preserveAspectRatio="none">
+                    <path d={wave} stroke="currentColor" strokeWidth="2.7" />
+                  </svg>
+                )}
+                <div
+                  className="tr-mark"
+                  style={{ left: (start / duration) * 100 + '%', right: (1 - end / duration) * 100 + '%' }}
+                >
+                  <i>A</i>
+                  <i>B</i>
+                </div>
+                <div className="tr-playhead" style={{ left: (time / duration) * 100 + '%' }} />
+                <input
+                  type="range"
+                  aria-label="音频位置"
+                  aria-valuetext={timestamp(time)}
+                  min="0"
+                  max={duration}
+                  step="any"
+                  value={time}
+                  onChange={(e) => seek(e.target.valueAsNumber)}
+                />
+              </div>
+              <div className="tr-fine">
+                <span>选区 {(end - start).toFixed(1)} 秒</span>
+                <div className="tr-group">
+                  <button
+                    className="tr-action"
+                    disabled={time <= 0}
+                    onClick={() => seek(Math.max(0, time - 0.1))}
+                  >
+                    −0.1 秒
+                  </button>
+                  <button
+                    className="tr-action"
+                    disabled={time >= duration}
+                    onClick={() => seek(Math.min(duration, time + 0.1))}
+                  >
+                    +0.1 秒
+                  </button>
+                </div>
+              </div>
+              <div className="tr-controls">
+                <div className="tr-group">
+                  <button
+                    className="tr-action tr-primary"
+                    onClick={() => (playing ? player.current?.pause() : listen())}
+                  >
+                    {playing ? (
+                      <>
+                        <Pause size={14} fill="currentColor" />
+                        暂停
+                      </>
+                    ) : (
+                      <>
+                        <Play size={14} fill="currentColor" />
+                        播放
+                      </>
+                    )}
+                  </button>
+                  <button className="tr-action" onClick={() => seek(Math.max(loop ? start : 0, time - 3))}>
+                    <RotateCcw size={15} />退 3 秒
+                  </button>
+                  <button className="tr-action" onClick={() => listen(true)}>
+                    <SkipBack size={15} />
+                    重听 A
+                  </button>
+                </div>
+                <div className="tr-group">
+                  <button className="tr-action" onClick={() => mark(true)}>
+                    设 A <small>{timestamp(start)}</small>
+                  </button>
+                  <button className="tr-action" onClick={() => mark(false)}>
+                    设 B <small>{timestamp(end)}</small>
+                  </button>
+                  <button
+                    className="tr-action"
+                    aria-pressed={loop}
+                    onClick={() => {
+                      if (!loop && (time < start || time >= end)) seek(start)
+                      setOutside(false)
+                      setLoop(!loop)
+                    }}
+                  >
+                    <Repeat size={15} />
+                    循环
+                  </button>
+                  <button
+                    className="tr-reset"
+                    onClick={() => {
+                      setStart(0)
+                      setEnd(duration)
+                      setLoop(false)
+                      setOutside(false)
+                      setError('')
+                    }}
+                  >
+                    重置
+                  </button>
+                </div>
+                <div className="tr-speed">
+                  <Gauge size={16} />
+                  {[0.5, 0.65, 0.8, 1].map((n) => (
+                    <button key={n} onClick={() => setRate(n)} aria-pressed={rate === n}>
+                      {n}×
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className={outside ? 'tr-warning' : 'tr-hint'}>
+                {outside
+                  ? '已移出选区，循环暂停。点「循环」即可回到 A 点并恢复循环。'
+                  : practicing
+                    ? '可设置 A/B 循环，先听一小段。填好品号后，在谱面下方核对答案。'
+                    : '拖动时间轴，暂停后可按 0.1 秒微调位置。依次设 A 和 B，再播放这段。'}
+              </p>
+              {shortcut &&
+                createPortal(
+                  <>
+                    <span>
+                      {timestamp(time)} · {rate}×
+                    </span>
+                    <button className="tr-action" onClick={() => listen(true)}>
+                      <SkipBack size={14} /> 重听选段
+                    </button>
+                    <button
+                      className="tr-action"
+                      onClick={() => (playing ? player.current?.pause() : listen())}
+                    >
+                      {playing ? '暂停原音' : '播放原音'}
+                    </button>
+                  </>,
+                  shortcut
+                )}
+            </>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="tr-warning">
+          {error}
+        </p>
+      )}
+    </section>
+  )
+}

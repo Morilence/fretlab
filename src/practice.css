@@ -1,0 +1,657 @@
+.ear-layout {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.ear-menu {
+  padding: 27px 21px;
+}
+.ear-menu .sticker {
+  width: 86px;
+  display: block;
+  margin: 3px auto 23px;
+}
+.ear-menu h2 {
+  margin: 0 7px 19px;
+  font-size: 18px;
+}
+.ear-menu > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  min-height: 53px;
+  padding: 10px 13px;
+  color: #aeb1b9;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  margin-block: 5px;
+}
+.ear-menu > button span {
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+.ear-menu > button small {
+  margin-left: auto;
+  font-size: 12px;
+}
+.ear-menu > button:hover,
+.ear-options button:hover:not(:disabled),
+.echo-notes button:hover:not(:disabled) {
+  background: #303136;
+}
+.ear-menu > button.chosen {
+  color: var(--lime);
+  background: #2a3222;
+  border-color: #465535;
+}
+.ear-menu > a {
+  margin: 22px 7px 0;
+}
+.ear-game {
+  padding: 32px;
+  position: relative;
+  text-align: center;
+  min-height: 505px;
+}
+.ear-top {
+  color: #b1b3ba;
+  font-size: 14px;
+}
+.ear-top .row {
+  color: var(--lime);
+  gap: 5px;
+}
+.pips,
+.beat-pips {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  max-width: 165px;
+}
+.pips i,
+.beat-pips i {
+  height: 5px;
+  flex: 1;
+  background: #3c3e45;
+  border-radius: 8px;
+}
+.pips .fill,
+.beat-pips .on {
+  background: var(--lime);
+}
+.ear-game h2 {
+  margin: 44px 0 12px;
+  font-size: 24px;
+}
+.wave {
+  height: 100px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 13px auto 25px;
+  mask-image: linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
+  max-width: 440px;
+}
+.wave i {
+  background: var(--purple);
+  width: 6px;
+  border-radius: 6px;
+  opacity: 0.8;
+}
+.wave.moving i {
+  animation: freq 0.56s infinite alternate ease-in-out;
+  background: var(--lime);
+}
+@keyframes freq {
+  0% {
+    transform: scaleY(0.27);
+  }
+  100% {
+    transform: scaleY(1.26);
+  }
+}
+.listen,
+.congrats .row {
+  justify-content: center;
+  gap: 12px;
+}
+.listen .active {
+  border-color: #af93ef;
+  color: var(--purple);
+}
+.hint-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #a4a6ae;
+  margin: 21px 0;
+  font-size: 13px;
+}
+.hint-button:hover,
+.ear-foot:hover {
+  color: var(--lime);
+}
+.ear-hint {
+  margin: 0 auto 13px;
+  line-height: 1.9;
+  font-size: 14px;
+  color: #bdbec6;
+  max-width: 540px;
+}
+.ear-options {
+  display: flex;
+  gap: 13px;
+  justify-content: center;
+  margin-top: 12px;
+}
+.ear-options button,
+.echo-notes button,
+.echo-seq b {
+  padding: 17px 8px;
+  background: #27282d;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #3b3c41;
+}
+.ear-game .yes {
+  color: var(--lime);
+  border-color: #84ad47;
+}
+.ear-game .no {
+  color: #ff9b81;
+  border-color: #af6253;
+}
+.echo-seq,
+.echo-notes,
+.result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+.echo-seq b {
+  flex: none;
+  width: 40px;
+  padding: 7px;
+  border-radius: 8px;
+  background: #121314;
+}
+.echo-notes button {
+  flex-direction: column;
+  gap: 4px;
+  color: #aaaeb5;
+  font-weight: 400;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.echo-notes strong {
+  font-size: 18px;
+  color: var(--purple);
+}
+.result {
+  justify-content: space-between;
+  text-align: left;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+  margin: 24px 0 0;
+}
+.result p,
+.congrats p {
+  margin-top: 6px;
+  color: #b0b2ba;
+  font-size: 14px;
+}
+.congrats {
+  padding: 70px 0;
+}
+.congrats > svg {
+  color: var(--lime);
+  margin: auto;
+}
+.congrats h2 {
+  margin-top: 18px;
+}
+.congrats .row {
+  margin-top: 26px;
+}
+.ear-foot {
+  width: max-content;
+  margin: 25px auto 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.mixer {
+  padding: 24px 28px;
+}
+.jam-settings,
+.mix-buttons {
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.tempo {
+  background: #26272b;
+  border: 1px solid #37383c;
+  height: 38px;
+  border-radius: 10px;
+  font-weight: 600;
+  position: relative;
+  gap: 5px;
+}
+.tempo label {
+  padding: 0 6px;
+  min-width: 88px;
+  text-align: center;
+}
+.tempo small {
+  font-weight: 500;
+  color: #a2a5ac;
+  margin-left: 4px;
+}
+.tempo input {
+  position: absolute;
+  bottom: -13px;
+  left: 0;
+  width: 100%;
+  height: 5px;
+  margin: 0;
+  cursor: pointer;
+}
+.chords {
+  display: flex;
+  gap: 14px;
+  margin: 30px 0 22px;
+}
+.chords button {
+  position: relative;
+  background: #232429;
+  border: 1px solid #33343a;
+  border-radius: 14px;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  padding: 20px 10px;
+  color: #b1b4be;
+}
+.chords button:disabled {
+  opacity: 1;
+}
+.chords span {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  font-size: 13px;
+  opacity: 0.7;
+  font-weight: 600;
+}
+.chords strong {
+  font-size: 36px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.chords small {
+  font-size: 14px;
+}
+.chords button:hover:not(:disabled) {
+  background: #303136;
+}
+.chords .playing-chord,
+.chords .playing-chord:hover:not(:disabled) {
+  color: var(--lime);
+  background: #252e20;
+  border-color: #92bc54;
+}
+.beat-pips {
+  width: 65%;
+  margin-top: 10px;
+}
+.tracks .outline {
+  padding: 0 13px;
+  min-height: 38px;
+  color: var(--purple);
+  font-size: 13px;
+}
+.tracks .off {
+  color: #888b93;
+  background: transparent;
+}
+.jam-lab {
+  margin: 20px 0;
+}
+.jam-lab > .jam-settings {
+  margin-bottom: 20px;
+}
+.jam-lab .muted {
+  font-size: 13px;
+}
+.recorder .outline {
+  min-height: 36px;
+  font-size: 13px;
+}
+.recorder .live {
+  color: #ff927f;
+}
+.jam-guide {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  justify-content: space-between;
+  font-size: 14px;
+  color: #bbbcc1;
+  padding: 4px 6px;
+  line-height: 1.8;
+}
+.jam-guide b {
+  color: var(--purple);
+  margin-right: 14px;
+}
+@media (max-width: 940px) {
+  .ear-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ear-menu {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7px;
+    padding: 10px;
+  }
+  .ear-menu .sticker,
+  .ear-menu > button svg,
+  .ear-menu > h2,
+  .ear-menu > a {
+    display: none;
+  }
+  .ear-menu > button {
+    margin: 0;
+    padding: 5px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .ear-menu > button small {
+    margin: 0;
+  }
+  .ear-game {
+    min-height: auto;
+  }
+}
+@media (max-width: 740px) {
+  .jam-settings > div.row,
+  .jam-settings .seg {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .jam-settings .seg button {
+    font-size: 13px;
+    padding: 7px 4px;
+    flex: 1;
+  }
+  .jam-settings > .recorder {
+    justify-content: start;
+  }
+  .chords {
+    margin-top: 29px;
+    gap: 8px;
+  }
+  .chords button {
+    padding: 18px 4px 12px;
+  }
+  .chords span {
+    display: none;
+  }
+  .chords strong {
+    font-size: 25px;
+  }
+  .chords small {
+    font-size: 11px;
+  }
+  .beat-pips {
+    width: 80%;
+    gap: 3px;
+    margin-top: 5px;
+  }
+  .mixer {
+    padding: 16px;
+  }
+  .mix-buttons .primary {
+    width: 100%;
+  }
+  .tracks {
+    width: 100%;
+  }
+  .tracks .outline {
+    flex: 1;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .jam-guide {
+    flex-direction: column;
+    align-items: start;
+    gap: 10px;
+  }
+  .ear-game {
+    padding: 20px 15px;
+  }
+  .ear-game h2 {
+    font-size: 20px;
+    margin-top: 30px;
+  }
+  .ear-menu > button {
+    flex-direction: column;
+    gap: 5px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .ear-menu > button span,
+  .ear-options svg {
+    display: none;
+  }
+  .ear-options {
+    gap: 7px;
+  }
+  .ear-options button {
+    font-size: 14px;
+    padding: 13px 4px;
+  }
+  .result {
+    flex-wrap: wrap;
+  }
+  .echo-notes {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .wave {
+    gap: 3px;
+  }
+  .ear-foot {
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  .ear-menu {
+    gap: 3px;
+    padding: 5px;
+  }
+  .tracks .outline {
+    gap: 3px;
+    padding-inline: 5px;
+  }
+  .chords {
+    gap: 4px;
+  }
+  .jam-settings .seg button {
+    font-size: 12px;
+  }
+  .ear-options {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .congrats .row {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wave.moving i {
+    animation: none;
+  }
+}
+
+.jam-settings .recorder,
+.congrats .row {
+  flex-wrap: wrap;
+}
+.pips .missed {
+  background: #fa947a;
+}
+.ear-related {
+  display: none;
+}
+.listen-mine {
+  margin: 4px 0 0 10px;
+  color: var(--purple);
+}
+@media (max-width: 940px) {
+  .ear-related {
+    display: flex;
+    margin-top: 18px;
+  }
+  .ear-foot {
+    margin-top: 14px;
+  }
+}
+@media (max-width: 740px) {
+  .jam-settings > .recorder {
+    gap: 7px;
+  }
+  .recorder .icon,
+  .recorder .text-link {
+    min-height: 38px;
+  }
+  .recorder .outline {
+    margin-left: auto;
+  }
+  .ear-layout {
+    gap: 12px;
+  }
+  .ear-game h2 {
+    font-size: 18px;
+    margin: 17px 0 4px;
+  }
+  .ear-game .wave {
+    margin: 0 auto;
+    height: 78px;
+    transform: scaleY(0.72);
+  }
+  .ear-game .hint-button {
+    margin: 12px auto;
+    min-height: 26px;
+  }
+  .ear-game .ear-options {
+    margin-top: 0;
+  }
+  .ear-game .echo-notes button {
+    padding: 8px 5px;
+    gap: 1px;
+  }
+  .ear-game .echo-notes,
+  .ear-game .echo-seq {
+    margin-bottom: 12px;
+  }
+  .result {
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+  .result .primary {
+    flex: auto;
+    min-height: 40px;
+  }
+  .ear-top .pips {
+    max-width: 30%;
+    gap: 4px;
+  }
+}
+@media (max-width: 380px) {
+  .recorder .outline {
+    padding-inline: 9px;
+  }
+  .recorder .select {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+  .ear-game .echo-seq {
+    gap: 6px;
+  }
+  .ear-game .listen button {
+    font-size: 13px;
+    padding-inline: 13px;
+  }
+}
+
+.jam-follow {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.jam-follow b {
+  font-size: 18px;
+  color: var(--lime);
+}
+.jam-follow .beat-pips {
+  flex: none;
+  width: 56px;
+  margin: 0;
+  gap: 3px;
+}
+@media (max-width: 740px) {
+  .jam-lab .jam-settings h2 {
+    width: 100%;
+    font-size: 16px;
+  }
+  .jam-follow {
+    margin-left: auto;
+  }
+  .ear-heading {
+    margin-bottom: 14px;
+  }
+  .ear-heading p {
+    font-size: 13px;
+    margin-top: 5px;
+  }
+  .ear-game .wave {
+    height: 58px;
+    transform: scaleY(0.6);
+  }
+  .ear-game .hint-button {
+    margin-block: 9px;
+  }
+}
+@media (max-width: 380px) {
+  .jam-lab h2:has(.jam-follow) > svg {
+    display: none;
+  }
+  .jam-follow {
+    gap: 5px;
+  }
+  .jam-follow .beat-pips {
+    width: 39px;
+  }
+  .jam-follow b {
+    font-size: 15px;
+  }
+}
