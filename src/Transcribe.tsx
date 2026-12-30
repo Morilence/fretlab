@@ -31,7 +31,7 @@ import { Board } from './Board'
 import { Modal, Select } from './ui'
 import { Term } from './Theory'
 import TabScore from './TabScore'
-import AnalyzeAudio, { waveData } from './AnalyzeAudio'
+import AnalyzeAudio, { waveData, tracks, type Track } from './AnalyzeAudio'
 import Harmony, { useHarmony, type HarmonyPreferences } from './Harmony'
 import { estimateTempo, suggestTab, type Detection } from './recognize'
 import './transcribe.css'
@@ -41,7 +41,7 @@ const rates = [0.5, 0.65, 0.8, 1]
 const tuning = [64, 59, 55, 50, 45, 40]
 const draftKey = 'guitar:transcribe:tab-v1'
 type Step = (number | null)[]
-type Reading = { track: string; notes: Detection[]; start: number; end: number }
+type Reading = { track: Track; notes: Detection[]; start: number; end: number }
 type Draft = { steps: Step[]; bpm: number }
 
 function emptyBar(): Step[] {
@@ -118,6 +118,12 @@ function makeExercise(exercise: Exercise) {
   return new File([data.buffer], exercise.name + '.wav', { type: 'audio/wav' })
 }
 
+function comparePitches(exercise: Exercise, step: Step, i: number) {
+  const expected = exercise.groups[i].map(([s, f]) => tuning[s - 1] + f).sort()
+  const pitches = step.flatMap((fret, s) => (fret === null ? [] : [tuning[s] + fret])).sort()
+  return { expected, pitches, same: expected.join() === pitches.join() }
+}
+
 function CheckExercise({
   steps,
   exercise,
@@ -135,10 +141,9 @@ function CheckExercise({
   const numbered = (i: number) =>
     steps.length > 8 ? `第 ${Math.floor(i / 8) + 1} 小节第 ${(i % 8) + 1} 格` : `第 ${i + 1} 格`
   steps.forEach((step, i) => {
-    const expected = exercise.groups[i].map(([s, f]) => tuning[s - 1] + f)
-    const pitches = step.flatMap((fret, s) => (fret === null ? [] : [tuning[s] + fret]))
+    const { expected, pitches, same } = comparePitches(exercise, step, i)
     if (expected.length) total++
-    if (pitches.sort().join() !== expected.sort().join()) {
+    if (!same) {
       const diff = pitches.length - expected.length
       let detail = diff === 0 ? '音高不同' : diff > 0 ? '多了 ' + diff + ' 个音' : '少了 ' + -diff + ' 个音'
       if (!diff && pitches.length === 1) {
@@ -372,10 +377,18 @@ function Session({
         reading.notes,
         reading.bpm,
         exercise ? (exercise.groups.length * 30) / reading.bpm : reading.end - reading.start,
-        exercise ? reading.start : 0
+        exercise ? reading.start : 0,
+        reading.track === 'melody'
       ),
     [reading, exercise]
   )
+  const mismatch =
+    exercise &&
+    proposal &&
+    reading?.start === 0 &&
+    reading.end >= (exercise.groups.length * 30) / exercise.bpm - 0.01
+      ? proposal.steps.findIndex((step, i) => !comparePitches(exercise, step, i).same)
+      : -1
   const steps = proposal?.steps ?? draft.steps
   const bpm = reading?.bpm ?? draft.bpm
   const reviewing = !!reading
@@ -655,9 +668,9 @@ function Session({
             )}
           </h2>
           <div className="tr-group">
-            {proposal ? (
+            {proposal && reading ? (
               <span className="tr-status">
-                {reading?.track} · 识别到 {proposal.count} 个可弹音 · 尚未写入
+                {tracks[reading.track]} · 识别到 {proposal.count} 个可弹音 · 尚未写入
               </span>
             ) : practicing ? (
               <span className="tr-status">
@@ -825,7 +838,13 @@ function Session({
                   disabled={!hasNotes}
                   title="从下一小节接入，按原草稿速度重新分格，保留原伴奏设置"
                   onClick={() => {
-                    const extra = suggestTab(reading.notes, draft.bpm, reading.end - reading.start)
+                    const extra = suggestTab(
+                      reading.notes,
+                      draft.bpm,
+                      reading.end - reading.start,
+                      0,
+                      reading.track === 'melody'
+                    )
                     edit([...draft.steps, ...extra.steps], draft.steps.length, false, draft.bpm)
                     setPerforming(true)
                     review(null)
@@ -884,7 +903,12 @@ function Session({
                 {practicing
                   ? '为对齐练习答案，预览锁定原谱速，选区外留空。可降倍速慢听。'
                   : '每格半拍。调 BPM 会重新分格，改试听倍速只影响播放。滑音、混响处请听原音核对。'}
-                {proposal.omitted > 0 && '有 ' + proposal.omitted + ' 个音因重叠、指距或时间边界未写入。'}
+                {reading?.track === 'melody'
+                  ? ' 旋律轨每格取一个音，和弦请用原音识别。'
+                  : proposal.omitted > 0 && '有 ' + proposal.omitted + ' 个音因重叠、指距或时间边界未写入。'}
+                {mismatch >= 0 && (
+                  <span className="tr-warning"> 第 {mismatch + 1} 格起与练习音高有出入，请重听原音。</span>
+                )}
               </span>
             )}
           </div>

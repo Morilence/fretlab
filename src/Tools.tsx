@@ -177,7 +177,8 @@ function Metronome({ lesson }: { lesson?: number }) {
             节拍器
           </h2>
           <span className="tl-tag">
-            {comparing && '示范 · '}{count}/{unit} 拍
+            {comparing && '示范 · '}
+            {count}/{unit} 拍
           </span>
         </div>
         <div className="tl-speed">
@@ -240,7 +241,9 @@ function Metronome({ lesson }: { lesson?: number }) {
               {division > 1 && (
                 <span>
                   {[i + 1, ...subdivision.countIn].map((syllable, j) => (
-                    <i key={j} data-active={tick === i * division + j}>{syllable}</i>
+                    <i key={j} data-active={tick === i * division + j}>
+                      {syllable}
+                    </i>
                   ))}
                 </span>
               )}
@@ -249,7 +252,9 @@ function Metronome({ lesson }: { lesson?: number }) {
         </div>
         <p className="tl-beat-tip">
           {comparing
-            ? unit === 4 ? '听前三组，每两声踩一次脚' : '间隔没变，现在每三声踩一次脚'
+            ? unit === 4
+              ? '听前三组，每两声踩一次脚'
+              : '间隔没变，现在每三声踩一次脚'
             : `每小节 ${count * division} 声 · 点击数字切换重音，紫色为重音`}
         </p>
         <div className="tl-actions">
@@ -568,8 +573,8 @@ function Tuner() {
             听听偏差有多大
           </h3>
           <p>
-            一品相差 100 <Term topic="tuning" label="音分" onOpen={stop} />。先听偏了不到三分之一品的 {pitch(target)}，
-            再听标准音，注意指针怎样回到 0。
+            同弦相邻两品差一个半音，也就是 100 <Term topic="tuning" label="音分" onOpen={stop} />。 先听偏了
+            30 音分的 {pitch(target)}，再听标准音，看指针怎样回到 0。
           </p>
           <div className="tl-choices">
             {[-30, 30].map((detune) => (
@@ -646,7 +651,7 @@ function changes(root: number, from: number[], to: number[]) {
     else if (after === undefined) parts.push(`去掉七音 ${spell(root, before)}`)
     else {
       const tone = index === 1 ? '三音' : '七音'
-      parts.push(`${tone} ${spell(root, before)} ${after > before ? '升' : '降'}一品到 ${spell(root, after)}`)
+      parts.push(`${tone} ${spell(root, before)} ${after > before ? '升' : '降'}半音到 ${spell(root, after)}`)
     }
   }
   return parts.join('，')
@@ -668,17 +673,18 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
   const variants = chordShapes(root, type)
   const { frets, fingers, start: first } = variants[shape]
   const pitches = frets.map((fret, i) => (fret < 0 ? -1 : strings[5 - i] + fret))
-  const steps = pitches.map((midi) => midi < 0 ? -1 : (midi - root) % 12)
+  const steps = pitches.map((midi) => (midi < 0 ? -1 : (midi - root) % 12))
   const notes = pitches.filter((n) => n >= 0)
   const comparing = playing && action === '对比'
-  const highlight = !playing || comparing || action === '省略音'
-    ? -1
-    : typeof action === 'number'
-      ? action
-      : action === '扫弦'
-        ? -2
-        : pitches.indexOf(notes[pos])
-  const step = highlight >= 0 ? steps[highlight] : focus ?? quality.steps[3] ?? quality.steps[1]
+  const highlight =
+    !playing || comparing || action === '省略音'
+      ? -1
+      : typeof action === 'number'
+        ? action
+        : action === '扫弦'
+          ? -2
+          : pitches.indexOf(notes[pos])
+  const step = highlight >= 0 ? steps[highlight] : (focus ?? quality.steps[3] ?? quality.steps[1])
   const locations = frets.flatMap((fret, i) =>
     steps[i] === step ? [`${6 - i} 弦${fret === 0 ? '空弦' : ' ' + fret + ' 品'}`] : []
   )
@@ -696,7 +702,13 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
     } else if (next === '对比') {
       start(2, 2, (i, at) => {
         const chord = i === 0 ? qualities[previous] : quality
-        strum(chord.steps.map((n) => notes[0] + n), at, 1.25, 0.7, 0.2)
+        strum(
+          chord.steps.map((n) => notes[0] + n),
+          at,
+          1.25,
+          0.7,
+          0.2
+        )
       })
     } else if (next === '扫弦') start(1, 2.2, (_, at) => strum(notes, at))
     else
@@ -777,7 +789,13 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
                       y="238"
                       fontWeight={650}
                       fontSize="17"
-                      fill={highlight === i || highlight === -2 ? '#bdf765' : steps[i] === step ? '#c5b4ff' : '#dddfe2'}
+                      fill={
+                        highlight === i || highlight === -2
+                          ? '#bdf765'
+                          : steps[i] === step
+                            ? '#c5b4ff'
+                            : '#dddfe2'
+                      }
                     >
                       {spell(root, steps[i])}
                     </text>
@@ -854,16 +872,23 @@ function Chords({ lesson, root: initialRoot = -1, type: initialType = -1 }: Defa
               detail={`${names[root]}${templates[type].suffix} 的构成音是 ${quality.steps.map((n) => spell(root, n)).join('、')}。`}
               onOpen={stop}
             />
-            {step > 0 && `（从 ${names[root]} 往上 ${step} 品）`}
-            {' · '}{locations.join('、') || '此按法省略该音，可点音名单听'}
+            {step > 0 && `（比 ${names[root]} 高 ${step} 个半音，同弦相隔 ${step} 品）`}
+            {' · '}
+            {locations.join('、') || '此按法省略该音，可点音名单听'}
           </p>
           <div>
             <button className="tl-audition" onClick={() => sound('对比')}>
               {comparing ? <Square /> : <Volume2 />}
               {comparing ? '停止' : '对比'}
-              <b data-playing={comparing && pos === 0}>{names[root]}{templates[previous].suffix}</b>
+              <b data-playing={comparing && pos === 0}>
+                {names[root]}
+                {templates[previous].suffix}
+              </b>
               →
-              <b data-playing={comparing && pos === 1}>{names[root]}{templates[type].suffix}</b>
+              <b data-playing={comparing && pos === 1}>
+                {names[root]}
+                {templates[type].suffix}
+              </b>
             </button>
             {changes(root, qualities[previous].steps, quality.steps)}
           </div>

@@ -86,7 +86,7 @@ export default function Guitar3D({ frets, overview, markers, active, onPick, onU
       <div
         ref={stage}
         className="g3-view"
-        style={{ minWidth: overview ? '100%' : Math.max(920, 66 * frets) }}
+        style={{ minWidth: overview ? '100%' : 'var(--g3-min-width, ' + Math.max(920, 66 * frets) + 'px)' }}
         role="group"
         aria-label="可弹奏的 3D 吉他指板"
         onPointerDown={down}
@@ -224,13 +224,16 @@ function mountGuitar(
   const fretCenters: number[] = []
   const xAt = (f: number) => (f === 0 ? nut - 30 : (fretX(f - 1, count) + fretX(f, count)) / 2)
   const studio = !!host.closest('.stage')
+  const lesson = !!host.closest('.lesson-demo')
   function position() {
     const compact = scroller.clientWidth < 720
-    const narrowHeight = compact
-      ? T.MathUtils.clamp(height * 1.14, 256, 340)
-      : T.MathUtils.clamp((1488 * height) / width, studio ? 408 : 335, 530)
+    const narrowHeight = lesson
+      ? 322
+      : compact
+        ? T.MathUtils.clamp(height * 1.14, 256, 340)
+        : T.MathUtils.clamp((1488 * height) / width, studio ? 408 : 335, 530)
     const broadHeight = T.MathUtils.clamp((2310 * height) / width, 685, 800)
-    const nearWidth = studio ? T.MathUtils.clamp((width * 408) / height, 1488, 1680) : 1488
+    const nearWidth = lesson ? 1150 : studio ? T.MathUtils.clamp((width * 408) / height, 1488, 1680) : 1488
     const w = T.MathUtils.lerp(nearWidth, 2310, zoom)
     const h = T.MathUtils.lerp(narrowHeight, broadHeight, zoom)
     camera.left = -w / 2
@@ -239,7 +242,7 @@ function mountGuitar(
     camera.bottom = -h / 2
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    joint.position.set((1 - zoom) * 351, compact ? 0 : -h * 0.024, 0)
+    joint.position.set((1 - zoom) * (lesson ? 245 : 351), compact ? 0 : -h * 0.024, 0)
     joint.rotation.set(-0.195 - 0.17 * zoom + tiltX, 0.007 - 0.1 * zoom + tiltY, 0.005 + 0.042 * zoom)
     joint.updateMatrixWorld()
     renderer.shadowMap.needsUpdate = true

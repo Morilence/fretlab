@@ -34,7 +34,7 @@ export function estimateTempo(notes: Detection[], fallback: number) {
   return cost < 0.2 ? best : fallback
 }
 
-export function suggestTab(notes: Detection[], bpm: number, length: number, offset = 0) {
+export function suggestTab(notes: Detection[], bpm: number, length: number, offset = 0, melody = false) {
   const slots = Math.max(1, Math.ceil((length * bpm) / 30 - 0.05))
   const groups = Array.from({ length: slots }, () => new Map<number, number>())
   for (const note of notes) {
@@ -48,9 +48,11 @@ export function suggestTab(notes: Detection[], bpm: number, length: number, offs
   const steps = Array.from({ length: Math.ceil(slots / 8) * 8 }, () => Array<number | null>(6).fill(null))
   groups.forEach((group, i) => {
     if (!group.size) return
+    // Stems can retain overtones. On the melody track a weaker partial
+    // must not pull the fretting hand up the neck to play a second note.
     const notes = Array.from(group)
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
+      .slice(0, melody ? 1 : 6)
       .sort((a, b) => b[0] - a[0])
     // Try compact fingerings from the highest note down. Reject string
     // collisions and avoid making the learner stretch over the whole neck.

@@ -126,6 +126,10 @@ class Instruments {
     return this.context!.currentTime
   }
 
+  get sounding() {
+    return this.voices.size > 0 && this.context?.state === 'running'
+  }
+
   setVolume(value: number) {
     this.volume = Math.min(1, Math.max(0, value))
     if (this.context) this.master.gain.setTargetAtTime(this.volume, this.context.currentTime, 0.01)

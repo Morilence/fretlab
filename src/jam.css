@@ -45,8 +45,18 @@
   color: var(--lime);
 }
 .jam .recorder .outline {
-  min-height: 38px;
-  padding-inline: 14px;
+  min-height: 44px;
+  padding-inline: 18px;
+  font-size: 15px;
+}
+.jam .recorder .jam-record {
+  padding-inline: 22px;
+  border-color: #795148;
+  background: #332422;
+}
+.jam .recorder .jam-record svg {
+  width: 17px;
+  height: 17px;
 }
 .jam .jam-replay,
 .jam .jam-actions button:first-child:not(:last-child) {
@@ -262,9 +272,86 @@
 .jam .jam-confirm .primary {
   width: auto;
 }
-@media (max-height: 850px) {
+@media (min-width: 1000px) and (max-height: 1080px) {
+  main.wrap:has(> .jam) {
+    padding-top: 24px;
+  }
+  .jam .page-heading {
+    display: flex;
+    align-items: center;
+    margin: 0 0 16px;
+  }
+  .jam .page-heading p {
+    margin: 0;
+  }
+  .jam .mixer,
+  .jam .jam-lab {
+    padding-block: 14px;
+  }
+  .jam .chords {
+    margin: 18px 0 12px;
+  }
+  .jam .chords button {
+    gap: 3px;
+    padding-block: 8px;
+  }
+  .jam .chords .beat-pips {
+    margin-top: 3px;
+  }
+  .jam .jam-lab {
+    margin-top: 12px;
+  }
+  .jam .jam-lab > .jam-settings {
+    margin-bottom: 10px;
+  }
+  .jam-timeline {
+    padding-block: 6px;
+  }
+  .jam-coach {
+    min-height: 56px;
+    padding-block: 8px;
+  }
   .jam .jam-lab .guitar-viewport {
-    height: 260px;
+    height: clamp(260px, 100svh - 650px, 330px);
+  }
+}
+@media (min-width: 1000px) and (max-height: 850px) {
+  main.wrap:has(> .jam) {
+    padding-top: 12px;
+  }
+  .jam .page-heading {
+    margin-bottom: 10px;
+  }
+  .jam .mixer,
+  .jam .jam-lab {
+    padding-block: 10px;
+  }
+  .jam .chords {
+    margin: 17px 0 8px;
+  }
+  .jam .chords button {
+    grid-template-columns: auto auto;
+    justify-content: center;
+    column-gap: 12px;
+    padding-block: 6px;
+  }
+  .jam .chords .beat-pips {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-top: 1px;
+  }
+  .jam .jam-lab {
+    margin-top: 8px;
+  }
+  .jam .jam-lab > .jam-settings {
+    margin-bottom: 7px;
+  }
+  .jam-coach {
+    min-height: 50px;
+    padding-block: 6px;
+  }
+  .jam .jam-lab .guitar-viewport {
+    height: clamp(246px, 100svh - 520px, 288px);
   }
 }
 @media (max-width: 1100px) {

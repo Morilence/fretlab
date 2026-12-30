@@ -63,7 +63,11 @@ export default function TabScore({
   const head = (compact ? 32 : narrow ? 41 : !short && width > 1150 ? 64 : 51) + (division % 3 === 0 ? 15 : 0)
   const height = head + 5 * gap + (compact ? 44 : narrow ? 47 : 56)
   const minWidth = Math.min(slots, steps.length) * (narrow ? 30 : 36) + (narrow ? 52 : 80)
-  const visible = bars > 1 && width >= Math.max(840, 2 * minWidth) ? 2 : 1
+  const visible = compact
+    ? Math.max(1, Math.min(bars, Math.floor(width / minWidth)))
+    : bars > 1 && width >= Math.max(840, 2 * minWidth)
+      ? 2
+      : 1
   const barWidth = Math.max(width / visible, minWidth)
   const first = Math.max(0, Math.min(left, bars - 1) - 1)
   const end = Math.min(bars, first + visible + 3)

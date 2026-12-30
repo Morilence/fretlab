@@ -186,6 +186,7 @@
   background: #131416;
 }
 .lesson-demo .guitar-viewport {
+  --g3-min-width: 100%;
   height: 218px;
   border-radius: 0;
   background: url('./studio.webp') center / cover;

@@ -204,15 +204,16 @@ function useLog() {
       } else if (
         e.target instanceof Element &&
         e.target.closest(
-          '.studio button, .studio input, .lesson-body button, .ear-game button, .tr-panel button, .tr-panel input, .tl-layout button, .tl-layout input, .hunt-row button, .chords button, .board-settings select, .theory-strip button'
+          '.ft-hit, .lesson-body button, .ear-game button, .tr-panel button, .tr-panel input, .tl-layout button, .tl-layout input, .hunt-row button, .chords button, .theory-strip button'
         )
       )
         touch()
     }
     function commit() {
       const now = Date.now()
-      const listening = Array.from(document.querySelectorAll('audio')).some((el) => !el.paused)
-      if (!document.hidden && (now - active <= 30000 || listening)) {
+      const listening =
+        audio.sounding || Array.from(document.querySelectorAll('audio')).some((el) => !el.paused)
+      if (!document.hidden && (now - active <= 10000 || listening)) {
         const day = dayKey()
         const data = read<Log>('log', {})
         data[day] = (data[day] || 0) + Math.max(0, Math.min(2, (now - tick) / 1000))
@@ -511,7 +512,8 @@ function App() {
           </div>
           <p className="muted">
             今天已练习 {Math.floor((log[dayKey()] || 0) / 60)} 分 {Math.floor((log[dayKey()] || 0) % 60)}{' '}
-            秒，目标 {draft} 分钟。每天满 1 分钟点亮日历。记录本机前台学习和演奏时间，停止练习 30
+            秒，目标 {draft} 分钟。每天满 1
+            分钟点亮日历。统计本页前台学习与播放时长，包含读课、听音和跟弹。停止播放且无练习操作 10
             秒后暂停计时。
           </p>
           <button

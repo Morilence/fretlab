@@ -30,13 +30,13 @@ const games = [
   [
     '听音程',
     '两个音之间隔了多远？',
-    '从第一个音出发，试着在同一根弦上找到第二个音。两品是大二度，三品是小三度，四品是大三度，七品是纯五度。',
+    '同一根弦上，每挪一品，音高就差一个半音。从第一个音往上数，两品是大二度，三品是小三度，四品是大三度，七品是纯五度。',
     6,
   ],
   [
     '猜和弦',
     '听听这是哪种和弦。',
-    '点「分解试听」，注意第二个音。大三和弦从第一个音往上走四品，小三和弦只走三品。属七和弦在大三和弦上又多了一个音。',
+    '点「分解试听」，注意第二个音。大三和弦里，它比第一个音高四个半音，小三和弦里只高三个半音。属七和弦在大三和弦上又多了一个音。',
     8,
   ],
   [
@@ -86,8 +86,8 @@ function feedback(mode: number, q: Question, picked: number, typed: number[]) {
     const seventh = spell(q.root % 12, 10)
     const change = (picked === 1) !== (q.answer === 1)
     const focus = change
-      ? `第二个音从 ${spell(q.root % 12, q.samples[picked][1] - q.root)} ${picked === 1 ? '升' : '降'}一品到 ${third}。`
-      : `从根音往上 ${q.notes[1] - q.root} 品，就是三音 ${third}。`
+      ? `第二个音从 ${spell(q.root % 12, q.samples[picked][1] - q.root)} ${picked === 1 ? '升' : '降'}半音到 ${third}，在同一根弦上只差一品。`
+      : `三音 ${third} 比根音高 ${q.notes[1] - q.root} 个半音。同一根弦上，一品就是一个半音。`
     if (q.answer === 2) return focus + `在大三和弦上加小七度音 ${seventh}，得到属七和弦。`
     if (picked === 2) return focus + `原题没有最后那个 ${seventh}。`
     return focus
@@ -97,7 +97,9 @@ function feedback(mode: number, q: Question, picked: number, typed: number[]) {
   const fix = q.notes[1] - q.samples[picked][1]
   return (
     `同一根弦上，${movement}。` +
-    (fix ? `原题的第二个音比所选示例${fix > 0 ? '高' : '低'} ${Math.abs(fix)} 个半音。` : '一品正好是一个半音。')
+    (fix
+      ? `原题的第二个音比所选示例${fix > 0 ? '高' : '低'} ${Math.abs(fix)} 个半音。`
+      : '一品正好是一个半音。')
   )
 }
 
@@ -294,13 +296,21 @@ export default function Ear({ lesson }: { lesson?: number }) {
                           audio.note(n, undefined, 1, 0.86, string)
                         }}
                       >
-                        <b>{pitch(n, mode === 1 || mode === 2 ? spell(q.root % 12, n - q.root) : names[n % 12])}</b>
+                        <b>
+                          {pitch(
+                            n,
+                            mode === 1 || mode === 2 ? spell(q.root % 12, n - q.root) : names[n % 12]
+                          )}
+                        </b>
                         {string} 弦 {n - strings[string - 1]} 品
                       </button>
                     ))}
                   </div>
-                  {mine ? '你的答案' : option === q.answer ? '原题' : '对照'}{!echo && ' · ' + options[mode][option]}
-                  {' · '}{mode === 2 ? '在同一根弦上逐个找音' : '点音名单听'}{!echo && '，点下方选项对比'}
+                  {mine ? '你的答案' : option === q.answer ? '原题' : '对照'}
+                  {!echo && ' · ' + options[mode][option]}
+                  {' · '}
+                  {mode === 2 ? '在同一根弦上逐个找音' : '点音名单听'}
+                  {!echo && '，点下方选项对比'}
                 </div>
               ) : (
                 <div className={'wave' + (t.playing ? ' moving' : '')}>
@@ -324,7 +334,10 @@ export default function Ear({ lesson }: { lesson?: number }) {
                   {slower ? '停止试听' : mode === 2 ? '分解试听' : '慢速试听'}
                 </button>
                 {answered && !correct && (
-                  <button className={'outline' + (comparing ? ' active' : '')} onClick={() => listen('compare')}>
+                  <button
+                    className={'outline' + (comparing ? ' active' : '')}
+                    onClick={() => listen('compare')}
+                  >
                     <PlayIcon active={comparing} />
                     {comparing ? '停止对比' : '听我的答案 → 原题'}
                   </button>
@@ -427,17 +440,28 @@ export default function Ear({ lesson }: { lesson?: number }) {
                     <p>
                       {feedback(mode, q, picked, typed)}
                       <Term
-                        topic={mode === 2 ? (q.answer === 2 ? 'seventh' : 'third') : mode === 1 ? 'interval' : 'semitone'}
+                        topic={
+                          mode === 2
+                            ? q.answer === 2
+                              ? 'seventh'
+                              : 'third'
+                            : mode === 1
+                              ? 'interval'
+                              : 'semitone'
+                        }
                         label={mode === 2 ? '听懂和弦' : mode === 1 ? '理解音程' : '理解半音'}
                         root={q.notes[0] % 12}
-                        pitches={mode === 1 || mode === 2 ? q.notes : [q.notes[0], q.notes[0] + 1, q.notes[0] + 2]}
+                        pitches={
+                          mode === 1 || mode === 2 ? q.notes : [q.notes[0], q.notes[0] + 1, q.notes[0] + 2]
+                        }
                         together={mode === 2}
                         onOpen={t.stop}
                       />
                     </p>
                     {mode === 2 && (
                       <a className="text-link" href={`#/tools/chords?root=${q.root % 12}&type=${q.answer}`}>
-                        看 {names[q.root % 12]}{['', 'm', '7'][q.answer]} 的实际按法 <ArrowRight size={14} />
+                        看 {names[q.root % 12]}
+                        {['', 'm', '7'][q.answer]} 的实际按法 <ArrowRight size={14} />
                       </a>
                     )}
                   </div>

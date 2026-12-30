@@ -2,8 +2,14 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Download, Headphones, Layers, ScanLine, Square } from 'lucide-react'
 import type { Detection, RecognitionMessage } from './recognize'
 
-const tracks = { mix: '原音', melody: '旋律', backing: '伴奏', bass: '低音', percussion: '打击' } as const
-type Track = keyof typeof tracks
+export const tracks = {
+  mix: '原音',
+  melody: '旋律',
+  backing: '伴奏',
+  bass: '低音',
+  percussion: '打击',
+} as const
+export type Track = keyof typeof tracks
 type Stems = Record<Exclude<Track, 'mix'>, Float32Array>
 type Result = RecognitionMessage | Stems
 
@@ -49,7 +55,7 @@ export default function AnalyzeAudio({
   beforeSolo: () => void
   rate: number
   reviewing: boolean
-  onResult: (notes: Detection[], track: string) => void
+  onResult: (notes: Detection[], track: Track) => void
 }) {
   const worker = useRef<Worker | null>(null)
   const recognizer = useRef<Worker | null>(null)
@@ -192,7 +198,7 @@ export default function AnalyzeAudio({
           setError('没找到清晰的吉他音。试试选择原音，或截取一段没有人声和鼓点的独奏。')
         else {
           solo.current?.pause()
-          onResult(data.notes, tracks[track])
+          onResult(data.notes, track)
         }
       }
       engine.postMessage({ samples: pcm, bass: track === 'bass' }, [pcm.buffer])
@@ -222,7 +228,8 @@ export default function AnalyzeAudio({
     if (track === 'percussion') return '跟着重拍数 1、2、3、4，试着找到小节开头。选其他音轨来识别音高。'
     if (track === 'bass') return '听重拍上的低音，猜一猜和弦根音，再用伴奏核对。低于 6 弦空弦的音会上移八度。'
     if (track === 'backing') return '留意伴奏在哪一拍换和弦，再对照低音轨。分轨可能串音。'
-    if (track === 'melody') return '先哼出旋律，再对照原音找漏音。点音轨独听，频谱分离可能串音。'
+    if (track === 'melody')
+      return '点音轨独听。旋律轨每格只取最清晰的一个音，可能串音。想保留和弦或核对漏音，请选原音。'
     return '点音轨独听并选中。频谱分离可能串音，请比较原音后再识别。'
   }
 
