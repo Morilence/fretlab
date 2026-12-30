@@ -7,7 +7,7 @@ button.theory-link.theory-link {
   background: none;
   border: 0;
   line-height: 1.5;
-  gap: 5px;
+  gap: var(--space-1);
   height: auto;
   min-height: 0;
   min-width: 0;
@@ -29,48 +29,48 @@ button.theory-link.theory-link svg {
   color: inherit;
 }
 dialog:has(.theory-lesson) {
-  width: 500px;
+  width: 480px;
   max-width: 94vw;
 }
 .theory-lesson {
   display: grid;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .theory-lesson p.theory-now {
   color: #f6f5fa;
   border-left: 2px solid var(--purple);
-  padding-left: 13px;
-  font-size: 15px;
+  padding-left: var(--space-3);
+  font-size: var(--text-base);
 }
 .theory-demo {
-  padding: 17px 16px;
+  padding: var(--space-4);
   background: linear-gradient(150deg, #26262a, #121214 80%);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   border: 1px solid #ffffff15;
 }
 .theory-demo small {
   color: #b8b7c0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .theory-pitches {
   display: flex;
-  gap: 5px;
-  margin: 13px 0 16px;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 var(--space-4);
 }
 .theory-pitches button {
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
   align-content: center;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: #ffffff09;
   border: 1px solid #ffffff0e;
   color: var(--purple);
-  min-height: 64px;
+  min-height: 56px;
 }
 .theory-pitches b {
-  font-size: 18px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .theory-pitches button:first-child {

@@ -701,7 +701,7 @@ function Session({
           {exercise && (sourceOpen || !playView || echoPlayback) && <p>{exercise.hint}</p>}
         </div>
         <div className="tr-group">
-          <div className="tr-speed tr-tabs">
+          <div className="view-tabs">
             <button
               className={detected ? 'tr-ready' : undefined}
               aria-pressed={sourceOpen}

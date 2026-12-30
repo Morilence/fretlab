@@ -1,29 +1,29 @@
 .ear-game[data-answered='true'] h2 {
-  margin-top: 22px;
+  margin-top: var(--space-5);
 }
 .ear-notes {
-  margin: 18px auto;
+  margin: var(--space-5) auto;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ear-notes > div {
   display: flex;
   justify-content: center;
-  gap: 9px;
-  margin-bottom: 9px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 .ear-notes button {
-  width: 100px;
-  padding: 6px;
+  width: 96px;
+  padding: var(--space-2);
   color: #cbc7d4;
-  font-size: 13px;
+  font-size: var(--text-sm);
   background: #24232b;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid #c5b4ff26;
 }
 .ear-notes b {
   display: block;
-  font-size: 19px;
+  font-size: var(--text-lg);
   color: var(--purple);
 }
 .ear-notes button:hover,
@@ -34,29 +34,22 @@
   background: #373540;
 }
 .ear-game > .listen {
-  margin-bottom: 24px;
-}
-.ear-game .listen .hint-button {
-  margin: 0;
-  padding: 0 8px;
-  height: 42px;
-  font-size: 14px;
+  margin-bottom: var(--space-5);
 }
 .echo-score {
   position: relative;
-  margin-block: 22px;
-  padding: 16px 22px;
+  margin-block: var(--space-5);
+  padding: var(--space-4) var(--space-5);
 }
 .echo-score > span {
   position: absolute;
-  top: 16px;
-  right: 22px;
-  font-size: 14px;
+  top: var(--space-4);
+  right: var(--space-5);
 }
 .echo-history {
-  margin-top: 20px;
+  margin-top: var(--space-4);
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 .echo-history summary {
   width: fit-content;
@@ -72,15 +65,15 @@
 .echo-original {
   justify-content: center;
   font-variant-numeric: tabular-nums;
-  gap: 16px;
-  margin-block: 12px;
+  gap: var(--space-4);
+  margin-block: var(--space-3);
 }
 .echo-original button {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 .ear-game .result {
-  gap: 20px;
+  gap: var(--panel-gap);
 }
 .ear-game .result a.outline {
   color: var(--purple);
@@ -89,26 +82,19 @@
   flex: none;
 }
 @media (max-height: 850px) {
-  .ear-game:has(.echo-area) {
-    padding-block: 20px;
-  }
   .ear-game:has(.echo-area) h2 {
-    margin-top: 16px;
+    margin-top: var(--space-4);
   }
   .ear-game:has(.echo-area) .wave {
     height: 68px;
-    margin: 6px auto 14px;
-  }
-  .ear-game .echo-notes button {
-    padding-block: 10px;
+    margin: var(--space-2) auto var(--space-4);
   }
 }
 .ear-game .result p {
   margin: 0;
-  font-size: 15px;
   line-height: 1.8;
 }
 .ear-game .result .text-link {
   color: var(--purple);
-  margin-top: 6px;
+  margin-top: var(--space-2);
 }

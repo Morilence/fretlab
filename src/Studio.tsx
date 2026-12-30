@@ -247,7 +247,7 @@ export default function Studio({ lesson }: { lesson: number }) {
   }
   return (
     <section className="studio" aria-label="互动练习室">
-      <div className="studio-top">
+      <div className="page-heading studio-top">
         <div className="study-title">
           <div className="study-heading">
             <h1>
@@ -297,7 +297,7 @@ export default function Studio({ lesson }: { lesson: number }) {
           {fallback ? (
             <span className="muted">平面指板 · WebGL 不可用</span>
           ) : (
-            <div className="view-toggle">
+            <div className="view-tabs">
               <button aria-pressed={!overview} onClick={() => view(false)}>
                 <BoardIcon />
                 指板视图

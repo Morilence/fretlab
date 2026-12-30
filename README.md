@@ -54,6 +54,8 @@ npm run dev
 
 ## 工程
 
+- 桌面设计规范集中在 [src/tokens.css](./src/tokens.css)。页面复用 [src/style.css](./src/style.css) 的 `.wrap`、`.page-heading` 和 `.view-tabs`。主栏最大宽度为 1120px，标题 26px，正文 14px，间距以 4px 为单位，控件高度分 30、36、40px 三档。
+- 面板使用 `--panel-pad` 和 `--panel-gap`，窗口高度不超过 820px 时自动收紧。指板按容器调整取景，六线谱按可用宽度排小节，避免在宽屏上放大整套界面。
 - `src/main.tsx` 管理导航、练习记录和首页。
 - `src/Theory.tsx` 把调性、级数、节拍等概念变成可试听的短练习。
 - `src/music.ts` 管理音名、音阶和演奏时钟，`src/audio.ts` 合成乐器。

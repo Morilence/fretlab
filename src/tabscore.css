@@ -38,7 +38,7 @@
 }
 .ft-preview small {
   position: absolute;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .ft-strip,
@@ -61,19 +61,19 @@
 .ft-meter {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: var(--space-3);
   top: 8px;
   left: 14px;
   font-weight: 500;
-  font-size: 20px;
+  font-size: var(--text-base);
 }
 .ft-meter i {
-  font: 32px/0 Bravura;
+  font: 24px/0 Bravura;
   vertical-align: -1px;
 }
 .ft-chord {
-  top: 17px;
-  font-size: 23px;
+  top: 9px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 .ft-engraving {
@@ -119,10 +119,10 @@
 }
 .ft-cursor {
   position: absolute;
-  width: 28px;
+  width: 22px;
   top: 0;
   bottom: 0;
-  left: -14px;
+  left: -11px;
   pointer-events: none;
   background-color: color-mix(in srgb, var(--lime, #c7ff54) 24%, transparent);
   box-shadow:
@@ -133,26 +133,21 @@
 .ft-small .ft-meter {
   left: 5px;
   top: 6px;
-  font-size: 15px;
-  gap: 12px;
+  font-size: var(--text-base);
 }
 .ft-small .ft-meter i {
   font-size: 25px;
 }
 .ft-small .ft-chord {
-  font-size: 17px;
+  font-size: var(--text-md);
   top: 10px;
 }
-.ft-small .ft-cursor {
-  width: 22px;
-  left: -11px;
-}
 .ft-compact .ft-chord {
-  font-size: 15px;
+  font-size: var(--text-base);
   top: 5px;
 }
 .ft-compact .ft-meter {
-  font-size: 14px;
+  font-size: var(--text-sm);
   top: 4px;
 }
 .ft-compact .ft-engraving text {

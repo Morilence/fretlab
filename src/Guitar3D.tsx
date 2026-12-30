@@ -234,17 +234,12 @@ function mountGuitar(
   const projected = new T.Vector3()
   const fretCenters: number[] = []
   const xAt = (f: number) => (f === 0 ? nut - 30 : (fretX(f - 1, count) + fretX(f, count)) / 2)
-  const studio = !!host.closest('.stage')
-  const lesson = !!host.closest('.lesson-demo')
   function position() {
-    const compact = scroller.clientWidth < 720
-    const narrowHeight = lesson
-      ? 322
-      : compact
-        ? T.MathUtils.clamp(height * 1.14, 256, 340)
-        : T.MathUtils.clamp((1488 * height) / width, studio ? 408 : 335, 530)
+    // A split pane frames the frets. Wider panels leave room around the headstock.
+    const closeUp = width < 840
+    const nearWidth = closeUp ? 1150 : viewport < width ? 1488 : 1590
+    const narrowHeight = T.MathUtils.clamp((nearWidth * height) / width, 336, closeUp ? 376 : 530)
     const broadHeight = T.MathUtils.clamp((2310 * height) / width, 685, 800)
-    const nearWidth = lesson ? 1150 : studio ? T.MathUtils.clamp((width * 408) / height, 1488, 1680) : 1488
     const w = T.MathUtils.lerp(nearWidth, 2310, zoom)
     const h = T.MathUtils.lerp(narrowHeight, broadHeight, zoom)
     camera.left = -w / 2
@@ -253,7 +248,7 @@ function mountGuitar(
     camera.bottom = -h / 2
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    joint.position.set((1 - zoom) * (lesson ? 245 : 351), compact ? 0 : -h * 0.024, 0)
+    joint.position.set((1 - zoom) * (closeUp ? 245 : 351), closeUp ? 0 : -h * 0.024, 0)
     joint.rotation.set(-0.195 - 0.17 * zoom + tiltX, 0.007 - 0.1 * zoom + tiltY, 0.005 + 0.042 * zoom)
     joint.updateMatrixWorld()
     renderer.shadowMap.needsUpdate = true
@@ -261,13 +256,13 @@ function mountGuitar(
       9,
       Math.min(
         33,
-        ((22.4 * height) / h) * 1.2,
+        (24 * height) / h,
         (((fretX(count, count) - fretX(count - 1, count)) * width) / w) * 0.78
       )
     )
     host.style.setProperty('--g3-dot', dial + 'px')
-    host.style.setProperty('--g3-font', Math.min(18, 0.61 * dial) + 'px')
-    host.style.setProperty('--g3-fret', Math.max(10, Math.min(16, (width / w) * 16)) + 'px')
+    host.style.setProperty('--g3-font', Math.min(16, 0.68 * dial) + 'px')
+    host.style.setProperty('--g3-fret', Math.max(11, Math.min(14, (width / w) * 17)) + 'px')
     for (let f = 0; f <= count; f++) {
       const x = xAt(f)
       const hitWidth = ((f === 0 ? 60 : fretX(f, count) - fretX(f - 1, count)) * width) / w

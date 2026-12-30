@@ -31,7 +31,6 @@ export default function TabScore({
 }: ScoreProps) {
   const scroll = useRef<HTMLDivElement>(null)
   const [width, resize] = useState(0)
-  const [short, setShort] = useState(false)
   const [left, setLeft] = useState(0)
   const [vf, setVex] = useState<Vex>()
   const [failed, setFailed] = useState(false)
@@ -48,13 +47,8 @@ export default function TabScore({
       })
     const observer = new ResizeObserver(([entry]) => resize(Math.floor(entry.contentRect.width)))
     observer.observe(scroll.current!)
-    const media = window.matchMedia('(min-width: 921px) and (max-height: 1020px) and (min-aspect-ratio: 3/2)')
-    const fit = () => setShort(media.matches)
-    fit()
-    media.addEventListener('change', fit)
     return () => {
       alive = false
-      media.removeEventListener('change', fit)
       observer.disconnect()
     }
   }, [])
@@ -62,9 +56,10 @@ export default function TabScore({
   const slots = beats * division
   const bars = Math.ceil(steps.length / slots)
   const narrow = compact || width < 660
-  const gap = compact ? 14 : narrow ? 17 : short ? 18 : Math.min(24, Math.round(width / 60) + 4)
-  const head = (compact ? 32 : narrow ? 41 : !short && width > 1150 ? 64 : 51) + (division % 3 === 0 ? 15 : 0)
-  const height = head + 5 * gap + (compact ? 44 : narrow ? 47 : 56)
+  // Only the horizontal note spacing follows the available width.
+  const gap = compact ? 14 : 16
+  const head = (compact ? 32 : 40) + (division % 3 === 0 ? 15 : 0)
+  const height = head + 5 * gap + (compact ? 44 : 48)
   const minWidth = Math.min(slots, steps.length) * (narrow ? 30 : 36) + (narrow ? 52 : 80)
   const visible = compact
     ? Math.max(1, Math.min(bars, Math.floor(width / minWidth)))
@@ -116,7 +111,7 @@ export default function TabScore({
         {chords?.[bar] && (
           <strong
             className="ft-chord"
-            style={{ left: bar === 0 ? Math.max(x[0] - 5, narrow ? 115 : 159) : x[0] - 5 }}
+            style={{ left: bar === 0 ? Math.max(x[0] - 5, narrow ? 115 : 128) : x[0] - 5 }}
           >
             {chords[bar]}
           </strong>

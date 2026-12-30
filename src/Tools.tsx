@@ -45,9 +45,9 @@ export default function Tools({ tab, ...defaults }: { tab: string } & Defaults) 
   const current = tools.find((tool) => tool.key === tab) ?? tools[0]
   return (
     <section className="tl-tools">
-      <div className="tl-header">
+      <div className="page-heading">
         <h1>练琴工具</h1>
-        <div className="tl-tabs" role="navigation" aria-label="练琴工具">
+        <div className="view-tabs tl-tabs" role="navigation" aria-label="练琴工具">
           {tools.map(({ key, label, Icon }) => (
             <a
               key={key}
@@ -242,7 +242,7 @@ function Metronome({ lesson }: { lesson?: number }) {
             max={240}
             value={bpm}
             style={{
-              background: 'linear-gradient(90deg, var(--tl-lime) ' + (bpm - 30) / 2.1 + '%, #404146 0)',
+              background: 'linear-gradient(90deg, var(--lime) ' + (bpm - 30) / 2.1 + '%, #404146 0)',
             }}
             onChange={(event) => change({ bpm: event.target.valueAsNumber })}
           />

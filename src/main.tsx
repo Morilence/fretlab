@@ -22,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react'
 import '@fontsource-variable/outfit'
+import './tokens.css'
 import './style.css'
 import { audio } from './audio'
 import { dayKey, pad, read, save, shiftDate, touchPractice, useSaved } from './music'
@@ -318,7 +319,7 @@ function Home({
   return (
     <>
       <Studio lesson={current} />
-      <div className="home wrap">
+      <div className="home">
         <div className="hero-grid">
           <section className="hero">
             <img className="cat" src={cat} alt="戴着耳机弹电吉他的黑猫" />
@@ -328,7 +329,7 @@ function Home({
                 {chapters[Math.floor(current / 4)].title}
                 <span />第 {current + 1} 课
               </div>
-              <h1 className={item.title.length > 7 ? 'long' : ''}>{item.title}</h1>
+              <h2>{item.title}</h2>
               <p>{item.intro}</p>
               <div className="row hero-bottom">
                 <a className="hero-cta" href={'#/courses/' + current}>
@@ -424,7 +425,7 @@ function App() {
   return (
     <>
       <Header page={page} profile={profile} />
-      <main className={studio ? 'studio-page' : 'wrap'} key={route}>
+      <main className="wrap" key={route}>
         {page === 'home' && lab && lesson === undefined && (
           <div className="lesson-return">
             <a href="#/home">
