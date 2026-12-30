@@ -1,6 +1,7 @@
 """Build FretLab's browser model from the pinned HTDemucs 6s ONNX export."""
 import gzip
 import json
+import sys
 from hashlib import sha256
 from pathlib import Path
 from subprocess import run
@@ -94,3 +95,7 @@ if __name__ == "__main__":
     ASSETS.mkdir(parents=True, exist_ok=True)
     manifest = {"model": pack(TARGET), "runtime": pack(WASM)}
     (ASSETS / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    if "--offline" in sys.argv:
+        bundle = SOURCE.parent / "HTDemucs-6s-v1.fretmodel"
+        bundle.write_bytes(WASM.read_bytes() + TARGET.read_bytes())
+        print(bundle)

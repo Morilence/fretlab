@@ -28,7 +28,7 @@ type SplitMessage =
 
 // Input is stereo 44.1 kHz. Keep just one model window in flight. For long
 // songs, store the six audition tracks as 16-bit mono at the recognizer rate.
-export async function separate(buffer: AudioBuffer, signal: AbortSignal, progress: Progress) {
+export async function separate(buffer: AudioBuffer, signal: AbortSignal, progress: Progress, bundle?: File) {
   const output = {} as Stems
   const size = Math.ceil(buffer.length / 2)
   for (const key of order) output[key] = new Int16Array(size)
@@ -47,9 +47,10 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
           const channel = buffer.getChannelData(c % buffer.numberOfChannels)
           stereo.set(channel.subarray(index * stride, index * stride + frame), c * frame)
         }
-        worker.postMessage({ stereo, url: new URL('models/htdemucs-6s-v1/', document.baseURI).href }, [
-          stereo.buffer,
-        ])
+        worker.postMessage(
+          { stereo, url: new URL('models/htdemucs-6s-v1/', document.baseURI).href, bundle: index ? undefined : bundle },
+          [stereo.buffer]
+        )
       }
       worker.onerror = () => reject(new Error('无法启动分轨引擎。可重试或直接扒原音。'))
       worker.onmessage = ({ data }: MessageEvent<SplitMessage>) => {

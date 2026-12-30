@@ -47,6 +47,9 @@ export function wavePath(samples: Float32Array | Int16Array, bars: number) {
     .join('')
 }
 
+// Reuse a validated local model for subsequent songs in this tab.
+let localModel: File | undefined
+
 export default function AnalyzeAudio({
   visible,
   samples,
@@ -85,6 +88,7 @@ export default function AnalyzeAudio({
   onResult: (result: Analysis) => void
 }) {
   const job = useRef<AbortController | null>(null)
+  const modelPicker = useRef<HTMLInputElement>(null)
   const [phase, setPhase] = useState('')
   const [elapsed, setElapsed] = useState(0)
   const [progress, setProgress] = useState<number | null>(null)
@@ -207,14 +211,14 @@ export default function AnalyzeAudio({
     setElapsed(0)
     setError('')
     setSplitting(isSplit)
-    onBusy(!isSplit)
+    onBusy(!isSplit || queued)
     return controller
   }
   function report(label: string, percent: number) {
     setPhase(label)
     setProgress(percent)
   }
-  async function split() {
+  async function split(bundle = localModel) {
     if (!buffer || job.current) return
     if (!samples?.some((v) => Math.abs(v) > 0.0001)) {
       setError('这段没有明显的声音，请检查录音。')
@@ -223,10 +227,12 @@ export default function AnalyzeAudio({
     const controller = begin(true)
     setPhase('启动本机分轨')
     try {
-      const result = await separate(buffer, controller.signal, report)
+      const result = await separate(buffer, controller.signal, report, bundle)
+      localModel = bundle
       setStems(result)
     } catch (e) {
       if (!controller.signal.aborted) {
+        localModel = undefined
         setError(e instanceof Error ? e.message : '分轨失败，仍可识别原音。')
         setQueued(false)
       }
@@ -302,6 +308,27 @@ export default function AnalyzeAudio({
           </p>
         </div>
         <div className="tr-group">
+          {buffer && !practice && !stems && (!busy || (splitting && progress < 9 && elapsed >= 4)) && (
+            <>
+              <input
+                hidden
+                ref={modelPicker}
+                type="file"
+                accept=".fretmodel"
+                onChange={(event) => {
+                  const bundle = event.target.files?.[0]
+                  event.target.value = ''
+                  if (!bundle) return
+                  job.current?.abort()
+                  job.current = null
+                  split(bundle)
+                }}
+              />
+              <button className="tr-action" onClick={() => modelPicker.current?.click()}>
+                加载本地模型
+              </button>
+            </>
+          )}
           {busy ? (
             <>
               <button className="tr-action" onClick={cancel}>
@@ -332,7 +359,7 @@ export default function AnalyzeAudio({
               {!reviewing && (
                 <>
                   {!practice && !stems && (
-                    <button className="tr-action" disabled={!buffer} onClick={split}>
+                    <button className="tr-action" disabled={!buffer} onClick={() => split()}>
                       <Layers size={16} />
                       自动分轨
                     </button>

@@ -10,3 +10,4 @@ dist
 *.key
 public/models/*.onnx
 public/models/htdemucs-6s-v1/
+*.fretmodel
