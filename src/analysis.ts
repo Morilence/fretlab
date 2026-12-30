@@ -14,7 +14,8 @@ export type Track = keyof typeof tracks
 export type Stem = Exclude<Track, 'mix'>
 export type Stems = Record<Stem, Int16Array>
 export type Analysis = { notes: Detection[]; track: Track; tempo: ReturnType<typeof detectTempo> }
-type Progress = (phase: string, percent: number) => void
+export type ModelStage = 'download' | 'setup'
+type Progress = (phase: string, percent: number, stage?: ModelStage) => void
 
 // Channel order of the HTDemucs 6s export.
 const order: Stem[] = ['drums', 'bass', 'other', 'vocals', 'guitar', 'piano']
@@ -22,9 +23,15 @@ const rate = 22050
 const frame = 343980
 const overlap = 85996
 type SplitMessage =
-  | { progress: number; phase: string }
+  | { cached: boolean }
+  | { progress: number; phase: string; stage?: ModelStage }
   | { error: string }
   | { channels: Float32Array[]; backend: string }
+
+// A new song can reuse the initialized GPU session without retaining the last recording.
+let idle: { worker: Worker; timer: number } | undefined
+// Only keep the selected file when the browser couldn't persist the model.
+let fallback: File | undefined
 
 // Input is stereo 44.1 kHz. Keep just one model window in flight. For long
 // songs, store the six audition tracks as 16-bit mono at the recognizer rate.
@@ -34,10 +41,16 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
   for (const key of order) output[key] = new Int16Array(size)
   const stride = frame - overlap
   const count = Math.max(1, Math.ceil((buffer.length - overlap) / stride))
-  const worker = new Worker(new URL('./split.worker.ts', import.meta.url), { type: 'module' })
+  if (bundle) releaseEngine()
+  const worker = idle?.worker ?? new Worker(new URL('./split.worker.ts', import.meta.url), { type: 'module' })
+  if (idle) {
+    window.clearTimeout(idle.timer)
+    idle = undefined
+    progress('复用本机引擎 · 首段分轨', 0)
+  }
   let abort: () => void
   try {
-    return await new Promise<Stems>((resolve, reject) => {
+    await new Promise<void>((resolve, reject) => {
       abort = () => reject(signal.reason)
       signal.addEventListener('abort', abort)
       let index = 0
@@ -48,14 +61,25 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
           stereo.set(channel.subarray(index * stride, index * stride + frame), c * frame)
         }
         worker.postMessage(
-          { stereo, url: new URL('models/htdemucs-6s-v1/', document.baseURI).href, bundle: index ? undefined : bundle },
+          {
+            stereo,
+            url: new URL('models/htdemucs-6s-v1/', document.baseURI).href,
+            bundle: index ? undefined : (bundle ?? fallback),
+          },
           [stereo.buffer]
         )
       }
       worker.onerror = () => reject(new Error('无法启动分轨引擎。可重试或直接扒原音。'))
       worker.onmessage = ({ data }: MessageEvent<SplitMessage>) => {
-        if ('error' in data) return reject(new Error(data.error))
-        if ('progress' in data) return progress(data.phase, data.progress)
+        if ('cached' in data) {
+          fallback = data.cached ? undefined : (bundle ?? fallback)
+          return
+        }
+        if ('error' in data) {
+          fallback = undefined
+          return reject(new Error(data.error))
+        }
+        if ('progress' in data) return progress(data.phase, data.progress, data.stage)
         const start = (index * stride) / 2
         const length = Math.min(frame / 2, size - start)
         for (const [i, key] of order.entries()) {
@@ -68,19 +92,28 @@ export async function separate(buffer: AudioBuffer, signal: AbortSignal, progres
           }
         }
         index++
-        progress(
-          data.backend + ' · 第 ' + index + ' / ' + count + ' 段',
-          Math.round(10 + (90 * index) / count)
-        )
+        progress(data.backend + ' · 第 ' + index + ' / ' + count + ' 段', Math.round((100 * index) / count))
         if (index < count) send()
-        else resolve(output)
+        else resolve()
       }
       send()
     })
+  } catch (error) {
+    worker.terminate()
+    throw error
   } finally {
     signal.removeEventListener('abort', abort!)
-    worker.terminate()
+    worker.onmessage = null
+    worker.onerror = null
   }
+  idle = { worker, timer: window.setTimeout(releaseEngine, 45000) }
+  return output
+}
+
+function releaseEngine() {
+  window.clearTimeout(idle?.timer)
+  idle?.worker.terminate()
+  idle = undefined
 }
 
 // Compare active half-second blocks as well as total energy. The model always

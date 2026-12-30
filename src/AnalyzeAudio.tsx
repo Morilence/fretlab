@@ -6,6 +6,7 @@ import {
   presentTracks,
   tracks,
   type Analysis,
+  type ModelStage,
   type Stems,
   type Track,
 } from './analysis'
@@ -47,8 +48,6 @@ export function wavePath(samples: Float32Array | Int16Array, bars: number) {
     .join('')
 }
 
-// Reuse a validated local model for subsequent songs in this tab.
-let localModel: File | undefined
 const separated = new WeakMap<File, Stems>()
 export type Audition = { name: Track; pcm?: Int16Array }
 
@@ -88,8 +87,10 @@ export default function AnalyzeAudio({
   onResult: (result: Analysis) => void
 }) {
   const job = useRef<AbortController | null>(null)
+  const started = useRef(0)
   const modelPicker = useRef<HTMLInputElement>(null)
   const [phase, setPhase] = useState('')
+  const [stage, setStage] = useState<ModelStage>()
   const [elapsed, setElapsed] = useState(0)
   const [progress, setProgress] = useState<number | null>(null)
   const [splitting, setSplitting] = useState(false)
@@ -139,8 +140,10 @@ export default function AnalyzeAudio({
   }, [visible])
   useEffect(() => {
     if (!busy) return
-    const started = performance.now()
-    const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - started) / 1000)), 1000)
+    const timer = window.setInterval(
+      () => setElapsed(Math.floor((performance.now() - started.current) / 1000)),
+      1000
+    )
     return () => window.clearInterval(timer)
   }, [busy, splitting])
   useEffect(() => {
@@ -189,18 +192,21 @@ export default function AnalyzeAudio({
   function begin(isSplit: boolean) {
     const controller = new AbortController()
     job.current = controller
-    setProgress(0)
+    started.current = performance.now()
+    setProgress(isSplit ? -1 : 0)
+    setStage(isSplit ? 'setup' : undefined)
     setElapsed(0)
     setError('')
     setSplitting(isSplit)
     onBusy(isSplit ? 'split' : 'notes')
     return controller
   }
-  function report(label: string, percent: number) {
+  function report(label: string, percent: number, modelStage?: ModelStage) {
+    setStage(modelStage)
     setPhase(label)
     setProgress(percent)
   }
-  async function split(bundle = localModel) {
+  async function split(bundle?: File) {
     if (!buffer || job.current) return
     if (!samples?.some((v) => Math.abs(v) > 0.0001)) {
       setError('这段没有明显的声音，请检查录音。')
@@ -211,11 +217,9 @@ export default function AnalyzeAudio({
     try {
       const result = await separate(buffer, controller.signal, report, bundle)
       separated.set(file, result)
-      localModel = bundle
       setStems(result)
     } catch (e) {
       if (!controller.signal.aborted) {
-        localModel = undefined
         setError(e instanceof Error ? e.message : '分轨失败，仍可识别原音。')
         setQueued(false)
       }
@@ -271,7 +275,12 @@ export default function AnalyzeAudio({
         <div>
           <strong>
             {busy
-              ? (splitting ? 'AI 分轨' : '扒谱') + ' · ' + progress + '%'
+              ? stage === 'setup'
+                ? '准备分轨'
+                : (stage === 'download' ? '下载模型' : splitting ? 'AI 分轨' : '扒谱') +
+                  ' · ' +
+                  progress +
+                  '%'
               : stems
                 ? '分轨试听 · ' + (6 - hidden) + ' 条候选音轨'
                 : '自动扒谱'}
@@ -281,7 +290,7 @@ export default function AnalyzeAudio({
           </p>
         </div>
         <div className="tr-group">
-          {buffer && !practice && !stems && (!busy || (splitting && progress < 9 && elapsed >= 4)) && (
+          {buffer && !practice && !stems && (!busy || stage === 'download') && (
             <>
               <input
                 hidden
@@ -363,7 +372,7 @@ export default function AnalyzeAudio({
           )}
         </div>
       </div>
-      {busy && <progress aria-label="分析进度" max={100} value={progress} />}
+      {busy && <progress aria-label="分析进度" max={100} value={progress < 0 ? undefined : progress} />}
       {stems && (
         <>
           <div className="tr-stems">

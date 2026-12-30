@@ -63,7 +63,13 @@ python scripts/prepare-demucs.py
 npm run dev
 ```
 
-构建命令为 `npm run build`，使用 `npm run preview` 预览。通过 HTTP 服务提供整个 `dist/` 目录。GitHub Actions 在构建时下载固定版本的 [StemSplit ONNX 导出](https://huggingface.co/StemSplitio/htdemucs-6s-onnx)，校验 SHA-256 并将逆短时傅里叶变换移至 fft.js。模型与推理运行时压缩后共约 89 MB，以 1 MiB 为一块并发下载。网络中断时单块自动重试，重新分轨可复用浏览器已缓存的块。下载较慢时，点「加载本地模型」，选择 `HTDemucs-6s-v1.fretmodel`，当前标签页后续导入也会复用。用 `python scripts/prepare-demucs.py --offline` 可在 `node_modules/.cache/fretlab/` 生成该包。只接受通过 SHA-256 校验的固定版本。Web Worker 优先使用 WebGPU，不可用时尝试 WebAssembly。7.8 秒的立体声分轨窗口相互重叠约 25%，交叠部分淡入淡出。音高识别以 25 秒为一段，两侧各留最多 1.5 秒上下文，整曲统一测速、排谱与选指法。
+构建命令为 `npm run build`，使用 `npm run preview` 预览。通过 HTTP 服务提供整个 `dist/` 目录。GitHub Actions 在构建时下载固定版本的 [StemSplit ONNX 导出](https://huggingface.co/StemSplitio/htdemucs-6s-onnx)，校验 SHA-256 并将逆短时傅里叶变换移至 fft.js。
+
+首次分轨按需下载约 89.4 MB 的模型与引擎。工作线程并发读取 1 MiB 分片，中断后从缺失的位置重试。下载速度受 GitHub Pages 线路影响。下载较慢时，点「加载本地模型」，选择 `HTDemucs-6s-v1.fretmodel`。可用 `python scripts/prepare-demucs.py --offline` 在 `node_modules/.cache/fretlab/` 生成该包。
+
+无论联网下载还是手动导入，模型通过固定 SHA-256 校验后才会使用。浏览器允许存储且空间充足时，站点会暂存下载完成的分片，再用约 118 MB 的完整模型缓存替代分片。刷新后会重新校验并复用本机模型，缓存被清理后需重新下载或导入。缓存不包含歌曲或分轨结果。完成分轨后，空闲引擎会保留 45 秒，便于连续换歌。
+
+Web Worker 优先使用 WebGPU，不可用时尝试 WebAssembly。7.8 秒的立体声分轨窗口相互重叠约 25%，交叠部分淡入淡出。音高识别以 25 秒为一段，两侧各留最多 1.5 秒上下文，整曲统一测速、排谱与选指法。
 
 ## 发布到 GitHub Pages
 

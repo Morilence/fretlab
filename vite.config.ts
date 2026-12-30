@@ -1,9 +1,13 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const manifest = 'public/models/htdemucs-6s-v1/manifest.json'
+
 export default defineConfig({
   base: './',
+  // Ship the 2 KB file list with the worker, so a cache hit needs no manifest request.
+  define: { __STEM_FILES__: existsSync(manifest) ? readFileSync(manifest, 'utf8') : 'null' },
   optimizeDeps: { exclude: ['onnxruntime-web'] },
   build: {
     license: { fileName: 'licenses.md' },
