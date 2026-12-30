@@ -11,12 +11,35 @@
   user-select: none;
   isolation: isolate;
 }
-.ft-pending {
-  display: grid;
-  place-items: center;
-  height: 100%;
-  font-size: 13px;
-  color: #a6a6ac;
+.ft-preview,
+.ft-preview > div {
+  position: absolute;
+  width: 100%;
+  pointer-events: none;
+}
+.ft-preview > div {
+  border-top: 1px solid #aaa9;
+}
+.ft-preview b,
+.ft-preview span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: #1a1a1c;
+  line-height: 1;
+  padding: 0 0.15em;
+}
+.ft-preview b {
+  left: 17px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.ft-preview .current {
+  color: var(--lime);
+}
+.ft-preview small {
+  position: absolute;
+  font-size: 12px;
+  color: var(--muted);
 }
 .ft-strip,
 .ft-measure,

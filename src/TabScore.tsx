@@ -90,7 +90,13 @@ export default function TabScore({
           <div className="ft-meter">
             {bpm !== undefined && (
               <span>
-                <i>{vf?.VexFlow.Glyphs.metNoteQuarterUp}</i> = {bpm}
+                {vf ? (
+                  <>
+                    <i>{vf.VexFlow.Glyphs.metNoteQuarterUp}</i> = {bpm}
+                  </>
+                ) : (
+                  bpm + ' BPM'
+                )}
               </span>
             )}
             <span>{beats}/4</span>
@@ -104,7 +110,7 @@ export default function TabScore({
             {chords[bar]}
           </strong>
         )}
-        {vf && (
+        {vf ? (
           <Notation
             vf={vf}
             group={group}
@@ -117,6 +123,27 @@ export default function TabScore({
             division={division}
             final={bar === bars - 1}
           />
+        ) : (
+          <div className="ft-preview" aria-hidden style={{ top: head, fontSize: gap - 1 }}>
+            {['e', 'B', 'G', 'D', 'A', 'E'].map((name, s) => (
+              <div key={name} style={{ top: s * gap }}>
+                {bar === 0 && <b>{name}</b>}
+                {group.map((notes, i) => {
+                  const note = notes.find(([line]) => line === s + 1)
+                  return (
+                    note && (
+                      <span key={i} className={active === start + i ? 'current' : ''} style={{ left: x[i] }}>
+                        {note[1]}
+                      </span>
+                    )
+                  )
+                })}
+              </div>
+            ))}
+            {failed && bar === 0 && (
+              <small style={{ top: 6 * gap }}>节奏符号未加载，可点品号试听或刷新重试。</small>
+            )}
+          </div>
         )}
         {group.map((notes, i) => {
           const index = start + i
@@ -147,7 +174,7 @@ export default function TabScore({
   const cursor = positions[active - first * slots]
   useLayoutEffect(() => {
     const viewport = scroll.current!
-    if (!playing || !width || !vf) return
+    if (!playing || !width) return
     const bar = Math.floor(active / slots)
     if (
       cursor === undefined ||
@@ -172,15 +199,13 @@ export default function TabScore({
       style={{ height }}
       onScroll={(e) => setLeft(Math.floor(e.currentTarget.scrollLeft / barWidth))}
     >
-      {vf && width > 0 ? (
+      {width > 0 && (
         <div className="ft-strip" style={{ width: bars * barWidth }}>
           {playing && cursor !== undefined && (
             <span className="ft-cursor" style={{ transform: 'translateX(' + cursor + 'px)' }} />
           )}
           {measures}
         </div>
-      ) : (
-        <div className="ft-pending">{failed ? '加载六线谱失败，请刷新重试' : '正在排版六线谱…'}</div>
       )}
     </div>
   )
