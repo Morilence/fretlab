@@ -12,6 +12,7 @@ import {
   Download,
   FileMusic,
   Gauge,
+  LockKeyhole,
   Minus,
   Pause,
   Play,
@@ -27,6 +28,8 @@ import {
 import { audio, stringPCM } from './audio'
 import { lessons } from './Courses'
 import { Board } from './Board'
+import { Modal, Select } from './ui'
+import { Term } from './Theory'
 import TabScore from './TabScore'
 import AnalyzeAudio, { waveData } from './AnalyzeAudio'
 import Harmony, { useHarmony, type HarmonyPreferences } from './Harmony'
@@ -34,6 +37,7 @@ import { estimateTempo, suggestTab, type Detection } from './recognize'
 import './transcribe.css'
 
 const strings = ['e', 'B', 'G', 'D', 'A', 'E']
+const rates = [0.5, 0.65, 0.8, 1]
 const tuning = [64, 59, 55, 50, 45, 40]
 const draftKey = 'guitar:transcribe:tab-v1'
 type Step = (number | null)[]
@@ -127,6 +131,7 @@ function CheckExercise({
   const [reveal, setReveal] = useState(false)
   const missed: { index: number; detail: string }[] = []
   let total = 0
+  let wrongPitch = false
   const numbered = (i: number) =>
     steps.length > 8 ? `第 ${Math.floor(i / 8) + 1} 小节第 ${(i % 8) + 1} 格` : `第 ${i + 1} 格`
   steps.forEach((step, i) => {
@@ -135,7 +140,12 @@ function CheckExercise({
     if (expected.length) total++
     if (pitches.sort().join() !== expected.sort().join()) {
       const diff = pitches.length - expected.length
-      const detail = diff === 0 ? '音高不同' : diff > 0 ? '多了 ' + diff + ' 个音' : '少了 ' + -diff + ' 个音'
+      let detail = diff === 0 ? '音高不同' : diff > 0 ? '多了 ' + diff + ' 个音' : '少了 ' + -diff + ' 个音'
+      if (!diff && pitches.length === 1) {
+        const offset = pitches[0] - expected[0]
+        detail = (offset > 0 ? '高了 ' : '低了 ') + Math.abs(offset) + ' 个半音'
+        wrongPitch = true
+      }
       missed.push({ index: i, detail })
     }
   })
@@ -161,7 +171,9 @@ function CheckExercise({
         (missed.length ? (
           <div className="tr-corrections">
             <p role="status">
-              <strong>还有 {missed.length} 格需要修改</strong>　点下方提示，回到对应位置。
+              <strong>还有 {missed.length} 格需要修改</strong>
+              　点提示回到错格，先听你写的，再听目标。空格会停一下。
+              {wrongPitch && '同一根弦往高品移一品，就升高一个半音。'}
             </p>
             {missed.map(({ index, detail }) => (
               <button key={index} className="tr-action" onClick={() => locate(index)}>
@@ -348,6 +360,10 @@ function Session({
   const [performing, setPerforming] = useState(false)
   const [record, setRecord] = useState(false)
   const [overwrite, setOverwrite] = useState(false)
+  const [discard, setDiscard] = useState<(() => void) | null>(null)
+  const [rate, setRate] = useState(1)
+  const playbackRate = useRef(1)
+  const source = useRef<HTMLElement>(null)
   const studio = useRef<HTMLElement>(null)
   const proposal = useMemo(
     () =>
@@ -433,6 +449,26 @@ function Session({
     setPlaying(null)
   }
 
+  function stopAll() {
+    stopTab()
+    player.current?.pause()
+    solo.current?.pause()
+  }
+
+  function changeRate(value: number) {
+    playbackRate.current = value
+    setRate(value)
+  }
+
+  function changeSource(action: () => void) {
+    if (!reviewing) {
+      action()
+      return
+    }
+    stopAll()
+    setDiscard(() => action)
+  }
+
   function playTab() {
     if (playing !== null) {
       stopTab()
@@ -442,12 +478,17 @@ function Session({
     player.current?.pause()
     audio.unlock()
     audio.stop()
-    const start = audio.now() + 0.03
+    let previous = audio.now() + 0.03
+    let elapsed = 0
     const length = 30 / bpm
     const sequence = loopBar ? measure : steps
     let next = 0
     function tick() {
-      const elapsed = audio.now() - start
+      // Count score time separately so changing listening speed never moves the cursor.
+      const now = audio.now()
+      const speed = playbackRate.current
+      elapsed += (now - previous) * speed
+      previous = now
       const index = Math.max(0, Math.floor(elapsed / length))
       if (!loopBar && index >= sequence.length) {
         setPlaying(null)
@@ -456,14 +497,15 @@ function Session({
       setPlaying(loopBar ? first + (index % 8) : index)
       // Queue the next pluck on the audio clock so frame timing doesn't set the tempo.
       next = Math.max(next, index)
-      while (next * length <= elapsed + 0.12 && (loopBar || next < sequence.length)) {
+      while (next * length <= elapsed + 0.12 * speed && (loopBar || next < sequence.length)) {
+        const at = now + (next * length - elapsed) / speed
         if (harmony.enabled && next % 8 === 0) {
           const voicing = harmony.voicings[loopBar ? bar : next / 8] ?? []
           voicing.forEach(([s, f], i) =>
             audio.note(
               tuning[s - 1] + f,
-              start + next * length + i * 0.022,
-              length * 6.5,
+              at + i * 0.022,
+              (length * 6.5) / speed,
               0.42 / Math.sqrt(voicing.length),
               s
             )
@@ -473,13 +515,7 @@ function Session({
         const gain = 0.84 / Math.sqrt(Math.max(1, chord.filter((f) => f !== null).length))
         chord.forEach((fret, s) => {
           if (fret !== null)
-            audio.note(
-              tuning[s] + fret,
-              start + next * length,
-              length * (stride === 2 ? 2 : 1.65),
-              gain,
-              s + 1
-            )
+            audio.note(tuning[s] + fret, at, (length * (stride === 2 ? 2 : 1.65)) / speed, gain, s + 1)
         })
         next++
       }
@@ -489,7 +525,7 @@ function Session({
   }
 
   function review(result: Reading | null, apply = false) {
-    stopTab()
+    stopAll()
     setConfirmClear(false)
     setOverwrite(false)
     setRecord(false)
@@ -500,7 +536,6 @@ function Session({
     }
     setLoopBar(false)
     harmony.reset()
-    player.current?.pause()
     setReviewPos(exercise ? Math.floor((result.start * exercise.bpm) / 30) : 0)
     setReading({
       ...result,
@@ -570,6 +605,11 @@ function Session({
     <>
       <SourcePlayer
         visible={visible}
+        source={source}
+        studio={studio}
+        rate={rate}
+        changeRate={changeRate}
+        changeSource={changeSource}
         player={player}
         solo={solo}
         stopTab={stopTab}
@@ -580,6 +620,26 @@ function Session({
         onRead={review}
         reviewing={reviewing}
       />
+      {discard && (
+        <Modal title="放弃识别预览？" close={() => setDiscard(null)}>
+          <p>这次识别的音符和配和弦选择将会丢失。原来的{practicing ? '练习谱' : '草稿'}会保留。</p>
+          <div className="tr-group">
+            <button className="tr-action" onClick={() => setDiscard(null)}>
+              继续预览
+            </button>
+            <button
+              className="tr-action tr-danger"
+              onClick={() => {
+                review(null)
+                setDiscard(null)
+                discard()
+              }}
+            >
+              确认放弃
+            </button>
+          </div>
+        </Modal>
+      )}
       <section className="tr-panel tr-editor" ref={studio}>
         <div className="tr-head">
           <h2>
@@ -652,12 +712,18 @@ function Session({
               {playing === null ? (
                 <>
                   <Play size={15} fill="currentColor" />
-                  {loopBar ? '试听本节' : reviewing ? '试听识别谱' : steps.length > 8 ? '试听整谱' : '试听'}
+                  {loopBar
+                    ? '循环第 ' + (bar + 1) + ' 小节'
+                    : reviewing
+                      ? '试听识别谱'
+                      : steps.length > 8
+                        ? '试听整谱'
+                        : '试听'}
                 </>
               ) : (
                 <>
                   <Square size={13} fill="currentColor" />
-                  停止
+                  {loopBar ? '停止循环' : '停止'}
                 </>
               )}
             </button>
@@ -667,63 +733,90 @@ function Session({
               aria-pressed={loopBar}
               disabled={playing !== null}
             >
-              <Repeat size={15} /> 单节循环
+              <Repeat size={15} /> {loopBar ? '取消循环' : '小节循环'}
             </button>
-            <div className="tr-bpm">
-              <button
-                disabled={playing !== null || bpm === 40 || (reviewing && practicing)}
-                onClick={() =>
-                  reading
-                    ? setReading({ ...reading, bpm: bpm - 1 })
-                    : setDraft({ steps, bpm: Math.max(40, bpm - (exercise ? 1 : 5)) })
-                }
-                aria-label="降低速度"
-              >
-                <Minus size={15} />
-              </button>
-              <span>
-                {reading && !exercise ? (
-                  <>
-                    <input
-                      key={bpm}
-                      aria-label="识别速度"
-                      type="number"
-                      min={40}
-                      max={200}
-                      defaultValue={bpm}
-                      disabled={playing !== null}
-                      onBlur={(e) => {
-                        const next = e.currentTarget.valueAsNumber
-                        if (Number.isInteger(next) && next >= 40 && next <= 200)
-                          setReading({ ...reading, bpm: next })
-                        else e.currentTarget.value = String(bpm)
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') e.currentTarget.blur()
-                      }}
-                    />{' '}
-                    BPM
-                  </>
-                ) : (
-                  bpm + ' BPM'
-                )}
+            <Term
+              topic="tempo"
+              label="谱速"
+              onOpen={stopAll}
+              detail={
+                '每拍占两格。在 ' +
+                bpm +
+                ' BPM 下，一格约 ' +
+                (30 / bpm).toFixed(2) +
+                ' 秒。试听倍速只影响耳朵听到的速度，不会改动分格或导出的谱速。'
+              }
+            />
+            {reviewing && practicing ? (
+              <span className="tr-locked">
+                <LockKeyhole size={13} /> {bpm} BPM
               </span>
-              <button
-                disabled={playing !== null || bpm === 200 || (reviewing && practicing)}
-                onClick={() =>
-                  reading
-                    ? setReading({ ...reading, bpm: bpm + 1 })
-                    : setDraft({ steps, bpm: Math.min(200, bpm + (exercise ? 1 : 5)) })
-                }
-                aria-label="提高速度"
-              >
-                <Plus size={15} />
-              </button>
-            </div>
+            ) : (
+              <div className="tr-bpm">
+                <button
+                  disabled={playing !== null || bpm === 40}
+                  onClick={() =>
+                    reading
+                      ? setReading({ ...reading, bpm: bpm - 1 })
+                      : setDraft({ steps, bpm: Math.max(40, bpm - (exercise ? 1 : 5)) })
+                  }
+                  aria-label="降低速度"
+                >
+                  <Minus size={15} />
+                </button>
+                <span>
+                  {reading && !exercise ? (
+                    <>
+                      <input
+                        key={bpm}
+                        aria-label="识别速度"
+                        type="number"
+                        min={40}
+                        max={200}
+                        defaultValue={bpm}
+                        disabled={playing !== null}
+                        onBlur={(e) => {
+                          const next = e.currentTarget.valueAsNumber
+                          if (Number.isInteger(next) && next >= 40 && next <= 200)
+                            setReading({ ...reading, bpm: next })
+                          else e.currentTarget.value = String(bpm)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.currentTarget.blur()
+                        }}
+                      />{' '}
+                      BPM
+                    </>
+                  ) : (
+                    bpm + ' BPM'
+                  )}
+                </span>
+                <button
+                  disabled={playing !== null || bpm === 200}
+                  onClick={() =>
+                    reading
+                      ? setReading({ ...reading, bpm: bpm + 1 })
+                      : setDraft({ steps, bpm: Math.min(200, bpm + (exercise ? 1 : 5)) })
+                  }
+                  aria-label="提高速度"
+                >
+                  <Plus size={15} />
+                </button>
+              </div>
+            )}
           </div>
           {reviewing ? (
             <div className="tr-group">
-              <button className="tr-action" onClick={() => review(null)}>
+              <button
+                className="tr-action"
+                onClick={() =>
+                  changeSource(() => {
+                    source.current
+                      ?.querySelector('.tr-analyze')
+                      ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+                  })
+                }
+              >
                 放弃预览
               </button>
               {dirty && !practicing && reading && (
@@ -789,8 +882,8 @@ function Session({
             ) : (
               <span>
                 {practicing
-                  ? '按本课原速对齐，选区外留空。'
-                  : '按八分音符对齐。可改上方 BPM 重新分格。弦位为建议指法，滑音和混响处请手动核对。'}
+                  ? '为对齐练习答案，预览锁定原谱速，选区外留空。可降倍速慢听。'
+                  : '每格半拍。调 BPM 会重新分格，改试听倍速只影响播放。滑音、混响处请听原音核对。'}
                 {proposal.omitted > 0 && '有 ' + proposal.omitted + ' 个音因重叠、指距或时间边界未写入。'}
               </span>
             )}
@@ -816,6 +909,18 @@ function Session({
             </div>
           </div>
         )}
+        <div className="tr-compare">
+          <div className="tr-group">
+            <Select
+              value={rates.indexOf(rate)}
+              options={rates.map((n) => '试听 ' + n + '×')}
+              label="原音与谱面试听倍速"
+              onChange={(i) => changeRate(rates[i])}
+            />
+            <span>谱面实听 {Math.round(bpm * rate * 10) / 10} BPM</span>
+          </div>
+          <div ref={setShortcut} className="tr-shortcuts" />
+        </div>
         {playView ? (
           <div className="tr-performance">
             <div className="tr-head">
@@ -875,7 +980,6 @@ function Session({
               active={current - page}
               onSelect={(i) => select(page + i, true)}
             />
-            <div ref={setShortcut} className="tr-shortcuts" />
           </div>
         ) : (
           <div className="tr-workspace">
@@ -907,7 +1011,7 @@ function Session({
                   </button>
                 </div>
                 {practicing ? (
-                  <span className="tr-status">每格半拍</span>
+                  <Term topic="subdivision" label="每格半拍" onOpen={stopAll} />
                 ) : (
                   <button
                     className="tr-add"
@@ -956,7 +1060,6 @@ function Session({
                   </div>
                 ))}
               </div>
-              <div ref={setShortcut} className="tr-shortcuts" />
             </div>
             <div className="tr-keypad">
               <div className="tr-head">
@@ -1009,7 +1112,14 @@ function Session({
             steps={steps}
             exercise={exercise}
             locate={(i) => {
-              stopTab()
+              stopAll()
+              audio.unlock()
+              const at = audio.now() + 0.04
+              for (const [pass, group] of [tab[i], exercise.groups[i]].entries()) {
+                group.forEach(([s, f]) =>
+                  audio.note(tuning[s - 1] + f, at + pass * 0.85, 0.73, 0.8 / Math.sqrt(group.length), s)
+                )
+              }
               setCursor(i)
               setAtEnd(false)
               const line = steps[i].findIndex(
@@ -1033,16 +1143,7 @@ function Session({
             : '先点谱上的弦和位置，再选品号。最上面是 1 弦，0 代表空弦。每格半拍，整列留空表示没有新的拨弦，同列多个音会一起响。'}
         </p>
       </section>
-      <Harmony
-        model={harmony}
-        active={current}
-        onSelect={(i) => select(i)}
-        onStop={() => {
-          stopTab()
-          player.current?.pause()
-          solo.current?.pause()
-        }}
-      />
+      <Harmony model={harmony} active={current} onSelect={(i) => select(i)} onStop={stopAll} />
     </>
   )
 }
@@ -1083,6 +1184,11 @@ async function waveform(file: File) {
 
 function SourcePlayer({
   visible,
+  source,
+  studio,
+  rate,
+  changeRate,
+  changeSource,
   player,
   solo,
   stopTab,
@@ -1094,6 +1200,11 @@ function SourcePlayer({
   onRead,
 }: {
   visible: boolean
+  source: RefObject<HTMLElement | null>
+  studio: RefObject<HTMLElement | null>
+  rate: number
+  changeRate: (rate: number) => void
+  changeSource: (action: () => void) => void
   player: RefObject<HTMLAudioElement | null>
   solo: RefObject<HTMLAudioElement | null>
   stopTab: () => void
@@ -1114,7 +1225,6 @@ function SourcePlayer({
   const [duration, setDuration] = useState(0)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [rate, setRate] = useState(1)
   const [start, setStart] = useState(0)
   const [end, setEnd] = useState(0)
   const [loop, setLoop] = useState(false)
@@ -1192,20 +1302,21 @@ function SourcePlayer({
       setError('先回到我的草稿，再导入自己的音频。')
       return
     }
-    stopTab()
-    player.current?.pause()
-    setPlaying(false)
-    onRead(null)
-    setSamples(null)
-    setWave('')
-    setError('')
-    setTime(0)
-    setDuration(0)
-    setStart(0)
-    setEnd(0)
-    setLoop(false)
-    setOutside(false)
-    setFile(next)
+    changeSource(() => {
+      stopTab()
+      player.current?.pause()
+      setPlaying(false)
+      setSamples(null)
+      setWave('')
+      setError('')
+      setTime(0)
+      setDuration(0)
+      setStart(0)
+      setEnd(0)
+      setLoop(false)
+      setOutside(false)
+      setFile(next)
+    })
   }
 
   function seek(value: number) {
@@ -1237,18 +1348,20 @@ function SourcePlayer({
       setError('请让 A 点比 B 点至少早 0.2 秒。想换一段，可以先重置选区。')
       return
     }
-    setError('')
-    setOutside(false)
-    if (reviewing) onRead(null)
-    if (a) setStart(point)
-    else {
-      setEnd(point)
-      setLoop(true)
-    }
+    changeSource(() => {
+      setError('')
+      setOutside(false)
+      if (a) setStart(point)
+      else {
+        setEnd(point)
+        setLoop(true)
+      }
+    })
   }
 
   return (
     <section
+      ref={source}
       className={drag ? 'tr-panel tr-source tr-drag' : 'tr-panel tr-source'}
       onDragOver={(e) => {
         e.preventDefault()
@@ -1304,7 +1417,8 @@ function SourcePlayer({
               stopTab()
               player.current?.pause()
               solo.current?.pause()
-              switchMode()
+              if (practicing) changeSource(switchMode)
+              else switchMode()
             }}
           >
             {practicing ? <ChevronLeft size={16} /> : <AudioLines size={16} />}
@@ -1363,7 +1477,16 @@ function SourcePlayer({
                 />
               </div>
               <div className="tr-fine">
-                <span>选区 {(end - start).toFixed(1)} 秒</span>
+                <div className="tr-group">
+                  <span>选区 {(end - start).toFixed(1)} 秒</span>
+                  <button
+                    className="tr-reset"
+                    onClick={() => studio.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
+                  >
+                    {reviewing ? '回到识别预览' : '去看谱面'}
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
                 <div className="tr-group">
                   <button
                     className="tr-action"
@@ -1412,16 +1535,17 @@ function SourcePlayer({
                     <button
                       className="tr-action"
                       title="从播放位置向后选取最多 10 秒"
-                      onClick={() => {
-                        if (reviewing) onRead(null)
-                        player.current?.pause()
-                        const from = Math.min(player.current?.currentTime ?? time, duration - 0.2)
-                        seek(from)
-                        setStart(from)
-                        setEnd(Math.min(duration, from + 10))
-                        setLoop(false)
-                        setOutside(false)
-                      }}
+                      onClick={() =>
+                        changeSource(() => {
+                          player.current?.pause()
+                          const from = Math.min(player.current?.currentTime ?? time, duration - 0.2)
+                          seek(from)
+                          setStart(from)
+                          setEnd(Math.min(duration, from + 10))
+                          setLoop(false)
+                          setOutside(false)
+                        })
+                      }
                     >
                       取后 10 秒
                     </button>
@@ -1446,22 +1570,24 @@ function SourcePlayer({
                   </button>
                   <button
                     className="tr-reset"
-                    onClick={() => {
-                      if (reviewing) onRead(null)
-                      setStart(0)
-                      setEnd(duration)
-                      setLoop(false)
-                      setOutside(false)
-                      setError('')
-                    }}
+                    onClick={() =>
+                      changeSource(() => {
+                        setStart(0)
+                        setEnd(duration)
+                        setLoop(false)
+                        setOutside(false)
+                        setError('')
+                      })
+                    }
                   >
                     重置
                   </button>
                 </div>
                 <div className="tr-speed">
                   <Gauge size={16} />
-                  {[0.5, 0.65, 0.8, 1].map((n) => (
-                    <button key={n} onClick={() => setRate(n)} aria-pressed={rate === n}>
+                  <span>原音与谱面</span>
+                  {rates.map((n) => (
+                    <button key={n} onClick={() => changeRate(n)} aria-pressed={rate === n}>
                       {n}×
                     </button>
                   ))}
@@ -1492,8 +1618,14 @@ function SourcePlayer({
               {shortcut &&
                 createPortal(
                   <>
+                    <button
+                      className="tr-reset"
+                      onClick={() => source.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
+                    >
+                      <ChevronLeft size={14} /> 返回选段
+                    </button>
                     <span>
-                      {timestamp(time)} · {rate}×
+                      原音 {rate}× · {timestamp(time)}
                     </span>
                     <button className="tr-action" onClick={() => listen(true)}>
                       <SkipBack size={14} /> 重听选段

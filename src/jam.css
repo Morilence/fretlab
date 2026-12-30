@@ -1,0 +1,280 @@
+.jam .mixer {
+  padding: 20px 26px;
+}
+.jam .chords {
+  margin: 24px 0 16px;
+  gap: 12px;
+}
+.jam .chords button {
+  padding: 13px 10px;
+  gap: 5px;
+}
+.jam .chords b {
+  position: absolute;
+  right: 14px;
+  top: 12px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.jam .chords strong {
+  font-size: 30px;
+}
+.jam .chords .beat-pips {
+  margin-top: 6px;
+}
+.jam .jam-progression {
+  font-size: 13px;
+  margin-left: 8px;
+}
+.jam .jam-lab {
+  padding: 20px 26px;
+  margin: 16px 0;
+}
+.jam .jam-lab > .jam-settings {
+  margin-bottom: 14px;
+}
+.jam .jam-lab h2 {
+  font-size: 18px;
+  margin-right: 6px;
+}
+.jam-lab h2 button.theory-link {
+  color: inherit;
+  text-decoration-color: #ffffff50;
+}
+.jam-lab h2 button.theory-link:hover {
+  color: var(--lime);
+}
+.jam .recorder .outline {
+  min-height: 38px;
+  padding-inline: 14px;
+}
+.jam .jam-replay,
+.jam .jam-actions button:first-child:not(:last-child) {
+  color: var(--lime);
+}
+.jam .jam-replay {
+  background: #293221;
+  border-color: #526338;
+}
+.jam .jam-mute {
+  color: var(--purple);
+}
+.jam .jam-mute.muted {
+  color: var(--muted);
+  background: transparent;
+}
+.jam .live {
+  color: #ff9c84;
+  border-color: #764638;
+  background: #38241f;
+}
+
+.jam-timeline {
+  --pulse: var(--lime);
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: 164px 1fr;
+  gap: 14px;
+  align-items: center;
+  background: #111214;
+  border: 1px solid #313236;
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.jam-timeline.recording {
+  --pulse: #ff9579;
+  background: #231c1b;
+  border-color: #804638;
+}
+.jam-status {
+  font-size: 13px;
+  color: var(--muted);
+}
+.jam-status strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--pulse);
+  font-weight: 600;
+  font-size: 14px;
+  height: 26px;
+}
+.jam-status i {
+  background: currentColor;
+  border-radius: 100%;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 9px #ff846888;
+}
+.jam-status b {
+  font-size: 24px;
+  line-height: 1;
+}
+.jam-status .text-link {
+  color: var(--purple);
+  font-size: inherit;
+}
+.jam-measures {
+  display: flex;
+  gap: 6px;
+}
+.jam-measure {
+  flex: 1;
+  color: #c5c6cd;
+  font-size: 13px;
+  font-weight: 600;
+}
+.jam-measure.current {
+  color: var(--pulse);
+}
+.jam-measure span {
+  margin-right: 8px;
+  color: #96989f;
+  font-weight: 400;
+}
+.jam-lane {
+  position: relative;
+  margin-top: 4px;
+  height: 24px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(to right, #ffffff15 0 1px, transparent 1px 25%) #27282d;
+}
+.jam-measure.current .jam-lane {
+  background-color: color-mix(in srgb, var(--pulse) 10%, #18191b);
+}
+.jam-lane i {
+  position: absolute;
+  width: 3.5%;
+  min-width: 3px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: var(--purple);
+}
+.jam-lane b {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: var(--pulse);
+  box-shadow: 0 0 6px var(--pulse);
+}
+.jam-coach {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 66px;
+  padding: 10px 0;
+}
+.jam-tones {
+  flex: none;
+  gap: 6px;
+}
+.jam-tones strong {
+  color: var(--lime);
+  font-size: 21px;
+  margin-right: 5px;
+}
+.jam-tones button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border: 1px solid #3c3d44;
+  border-radius: 9px;
+  background: #24252a;
+  color: #b9bbc3;
+  font-size: 12px;
+}
+.jam-tones b {
+  color: var(--purple);
+  font-weight: 600;
+  font-size: 16px;
+}
+.jam-tones button:hover,
+.jam-tones .selected {
+  border-color: #9a86db;
+  background: #352f46;
+  color: #f6f2ff;
+}
+.jam-response {
+  font-size: 13px;
+  padding-left: 18px;
+  color: #c7c8cc;
+  border-left: 1px solid #404046;
+  text-wrap: pretty;
+}
+.jam-response b {
+  display: inline-block;
+  color: var(--lime);
+  margin-right: 10px;
+  white-space: nowrap;
+}
+.jam .board-bottom {
+  flex-wrap: wrap;
+}
+.jam .jam-actions {
+  gap: 20px;
+}
+.jam-actions button:last-child {
+  border-left: 1px solid #434449;
+  padding-left: 20px;
+}
+.jam-actions button:last-child:hover {
+  color: #ff9579;
+}
+.jam-bar-nav {
+  gap: 6px;
+}
+.jam-bar-nav span {
+  margin-right: 6px;
+}
+.jam-bar-nav button {
+  min-width: 34px;
+  height: 32px;
+  border-radius: 8px;
+  background: #27282c;
+  color: var(--muted);
+  position: relative;
+  border: 1px solid transparent;
+}
+.jam-bar-nav button.filled::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--purple);
+}
+.jam-bar-nav button:hover {
+  background: #38393d;
+}
+.jam-bar-nav button[aria-current='true'] {
+  color: var(--lime);
+  border-color: #738e47;
+  background: #2b3623;
+}
+.jam-confirm {
+  justify-content: flex-end;
+}
+.jam .jam-confirm .primary {
+  width: auto;
+}
+@media (max-height: 850px) {
+  .jam .jam-lab .guitar-viewport {
+    height: 260px;
+  }
+}
+@media (max-width: 1100px) {
+  .jam-tones button {
+    padding-inline: 7px;
+  }
+  .jam-coach {
+    gap: 12px;
+  }
+  .jam-response {
+    padding-left: 12px;
+  }
+}

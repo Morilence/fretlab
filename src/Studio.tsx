@@ -20,6 +20,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react'
 import { Board, BoardIcon, type Spot } from './Board'
+import { NoteLens, Term } from './Theory'
 import TabScore from './TabScore'
 import { audio } from './audio'
 import { degrees, hz, names, pad, pitch, scales, spell, strings, useSaved, useTransport } from './music'
@@ -27,7 +28,7 @@ import { Modal, Select } from './ui'
 import './studio.css'
 
 const instructions = [
-  '经典摇滚与即兴常用的五声音阶，简单、好听、实用。',
+  '先拨绿色的主音，再试试用紫色的音接一句。',
   '适合清亮的流行乐句，先从根音走到高八度。',
   '听听第 3、4 级和第 7、1 级之间的半音。',
   '对比大调，留意降 3、降 6、降 7 带来的变化。',
@@ -35,7 +36,7 @@ const instructions = [
   '在小调的底色上，听听还原 6 级的明亮感。',
   '和自然大调比一比，留意最后的降 7 级。',
   '试着让升高的第 7 级回到主音。',
-  '听一遍分解和弦，再跟着谱面把三个音合起来。',
+  '听一遍分解和弦，找找哪一个音重复了。',
   '比大三和弦低一品的三音，改变了整个和弦的色彩。',
   '跟着指板听大三度和小七度之间的张力。',
   '在大三和弦上叠加大七度，听它与根音的距离。',
@@ -123,7 +124,15 @@ export default function Studio({ lesson }: { lesson: number }) {
   const len = groups.length
   const at = t.playing ? (offset + t.pos) % len : cursor
   const active = spot && !t.playing && !coach ? [spot] : groups[at].map(([s, f]) => ({ s: s - 1, f }))
-  const midi = spot && strings[spot.s] + spot.f
+  const touched = !t.playing && !coach && !finished && spot
+  const midi = touched ? strings[touched.s] + touched.f : undefined
+  const effectiveBpm = bpm * speed
+  const pause = () => {
+    if (t.playing) {
+      t.stop()
+      move(at)
+    }
+  }
   const delay = () => 30 / timing.current.bpm / timing.current.speed
   function pluck(i: number, time: number) {
     groups[i].forEach(([s, f], j) =>
@@ -176,7 +185,11 @@ export default function Studio({ lesson }: { lesson: number }) {
     if (t.playing && !listen) start(i)
     else {
       stop(i)
-      if (listen) pluck(i, audio.now() + 0.02)
+      if (listen) {
+        const group = groups[i]
+        if (group.length === 1) highlight({ s: group[0][0] - 1, f: group[0][1] })
+        pluck(i, audio.now() + 0.02)
+      }
     }
   }
   function playNote(note: Spot) {
@@ -184,10 +197,24 @@ export default function Studio({ lesson }: { lesson: number }) {
       const [s, f] = groups[at][0]
       if (note.f !== f || note.s !== s - 1) {
         miss(misses + 1)
+        const expected = strings[s - 1] + f
+        const given = strings[note.s] + note.f
+        const actual = pitch(given)
         say(
-          note.s !== s - 1
-            ? '试试第 ' + s + ' 弦。'
-            : '再向' + (note.f < f ? '右' : '左') + '移动 ' + Math.abs(note.f - f) + ' 品。'
+          given === expected
+            ? '音高对了！试试谱上的 ' + s + ' 弦 ' + f + ' 品。'
+            : note.s !== s - 1
+              ? actual + ' · 目标是 ' + s + ' 弦 ' + f + ' 品的 ' + pitch(expected) + '。'
+              : actual +
+                ' 比目标 ' +
+                pitch(expected) +
+                (given < expected ? ' 低 ' : ' 高 ') +
+                Math.abs(given - expected) +
+                ' 个半音，向' +
+                (given < expected ? '右' : '左') +
+                '移 ' +
+                Math.abs(f - note.f) +
+                ' 品。'
         )
       } else if (at === len - 1) {
         follow(false)
@@ -223,12 +250,15 @@ export default function Studio({ lesson }: { lesson: number }) {
     <section className="studio" aria-label="互动练习室">
       <div className="studio-top">
         <div className="study-title">
-          <h1>
-            <button onClick={() => pick(true)} aria-label={title + '，选择练习'}>
-              {title}
-              <ChevronDown size={23} />
-            </button>
-          </h1>
+          <div className="study-heading">
+            <h1>
+              <button onClick={() => pick(true)} aria-label={title + '，选择练习'}>
+                {title}
+                <ChevronDown size={23} />
+              </button>
+            </h1>
+            <NoteLens root={root} mode={mode} onOpen={pause} />
+          </div>
           <p aria-live="polite">
             {feedback ||
               (coach ? (
@@ -241,11 +271,24 @@ export default function Studio({ lesson }: { lesson: number }) {
                 ' 弦 ' +
                 groups[at][0][1] +
                 ' 品'
-              ) : midi && spot ? (
+              ) : touched && midi ? (
                 <>
-                  <strong>{pitch(midi)}</strong>　{spot.s + 1} 弦 {spot.f} 品　{hz(midi).toFixed(1)} Hz　
-                  {degrees[(midi - root) % 12]} 级
+                  <strong>
+                    {pitch(
+                      midi,
+                      mode !== 13 && scales[mode].steps.includes((midi - root) % 12)
+                        ? spell(root, (midi - root) % 12)
+                        : undefined
+                    )}
+                  </strong>
+                  <span className="spot-frequency">
+                    {' '}
+                    · {touched.s + 1} 弦 {touched.f} 品 · {hz(midi).toFixed(1)} Hz ·{' '}
+                  </span>
+                  <NoteLens root={root} mode={mode} midi={midi} onOpen={pause} />
                 </>
+              ) : numbered ? (
+                '把 ' + names[root] + ' 记作 1。点亮指板上的数字，听它和起点相隔多远。'
               ) : (
                 instructions[mode]
               ))}
@@ -300,7 +343,7 @@ export default function Studio({ lesson }: { lesson: number }) {
         <TabScore
           steps={groups}
           active={spot && !groups[at].some(([s, f]) => s === spot.s + 1 && f === spot.f) ? -1 : at}
-          bpm={bpm}
+          bpm={effectiveBpm}
           chords={chords}
           onSelect={(i) => go(i)}
         />
@@ -329,7 +372,7 @@ export default function Studio({ lesson }: { lesson: number }) {
           </button>
           <div className="scrub">
             <span>
-              {stamp(((finished ? len : at) * 30) / bpm)} / {stamp((len * 30) / bpm)}
+              {stamp(((finished ? len : at) * 30) / effectiveBpm)} / {stamp((len * 30) / effectiveBpm)}
             </span>
             <input
               type="range"
@@ -341,6 +384,36 @@ export default function Studio({ lesson }: { lesson: number }) {
               onChange={(e) => go(+e.target.value, false)}
             />
           </div>
+          <div className="pulse-box">
+            <button
+              className="pulse"
+              title="播放时加入节拍器"
+              aria-label="节拍器"
+              aria-pressed={clickTrack}
+              onClick={() => metronome(!clickTrack)}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                aria-hidden
+              >
+                <path d="M15.5 9 14 3h-4L5 21h15l-2-8M7 17h11M12 17l8-13m-4 2 4 2" />
+              </svg>
+              <span className="beats">
+                {[0, 1, 2, 3].map((i) => (
+                  <i key={i} className={t.playing && Math.floor(at / 2) % 4 === i ? 'now' : ''} />
+                ))}
+              </span>
+              <span>{clickTrack ? '开' : '关'}</span>
+            </button>
+            <button className="tempo-button" title="设置练习速度" onClick={() => configure(true)}>
+              {effectiveBpm} <small>BPM</small>
+            </button>
+          </div>
           <Select
             label="播放倍速"
             value={[0.5, 0.75, 1, 1.25, 1.5].indexOf(speed)}
@@ -348,8 +421,15 @@ export default function Studio({ lesson }: { lesson: number }) {
             onChange={(i) => rate([0.5, 0.75, 1, 1.25, 1.5][i])}
           />
           {!chord && (
-            <button aria-label="逐音跟弹" aria-pressed={coach} title="逐音跟弹" onClick={toggleCoach}>
+            <button
+              className="coach-button"
+              aria-label="逐音跟弹"
+              aria-pressed={coach}
+              title="逐音跟弹"
+              onClick={toggleCoach}
+            >
               <Target />
+              <span>{coach ? '退出跟弹' : '跟弹'}</span>
             </button>
           )}
           <button aria-label="练习设置" title="练习设置" onClick={() => configure(true)}>
@@ -437,7 +517,7 @@ export default function Studio({ lesson }: { lesson: number }) {
         <Modal title="练习设置" close={() => configure(false)}>
           <div className="studio-options">
             <div className="row spaced">
-              <strong>速度</strong>
+              <strong>谱面原速</strong>
               <div className="row">
                 <button
                   className="icon"
@@ -466,6 +546,22 @@ export default function Studio({ lesson }: { lesson: number }) {
               value={bpm}
               onChange={(e) => tempo(+e.target.value)}
             />
+            <div className="row studio-presets">
+              {[60, 80, 100, 120, 160].map((n) => (
+                <button key={n} aria-pressed={bpm === n} onClick={() => tempo(n)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            <div className="row spaced studio-rate">
+              <span>
+                实际速度　{bpm} × {speed} = <b>{effectiveBpm}</b>{' '}
+                <Term topic="tempo" label="BPM" onOpen={pause} />
+              </span>
+              <button disabled={speed === 1} onClick={() => rate(1)}>
+                恢复 1×
+              </button>
+            </div>
             <div className="row spaced">
               <strong>指板标记</strong>
               <div className="seg">
@@ -481,8 +577,12 @@ export default function Studio({ lesson }: { lesson: number }) {
               <input type="checkbox" checked={clickTrack} onChange={(e) => metronome(e.target.checked)} />
             </label>
             <p>
-              <CircleHelp size={16} /> 点谱上的数字试听，或直接拨动指板。上方是最细的 1 弦，空弦记作 0。
-              {!chord && '点击准星图标，按高亮位置逐音跟弹。'}
+              <CircleHelp size={16} /> 灯光每拍走一格，第一拍加重。谱上每拍有两格，
+              <Term topic="subdivision" label="怎么数拍" onOpen={pause} />？
+              <br />
+              最上方是 1 弦，空弦记作 0。
+              <Term topic="degree" label="级数" onOpen={pause} /> 表示和起点的关系。
+              {!chord && '点「跟弹」，按提示逐个找音。'}
             </p>
             <button className="primary" onClick={() => configure(false)}>
               完成

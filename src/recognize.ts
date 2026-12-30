@@ -3,7 +3,10 @@ import { strings } from './music'
 // A pitch doesn't identify which string was used. Preserve the detected time
 // until the player has chosen a tempo, so tempo changes can re-quantize.
 export type Detection = { startTimeSeconds: number; pitchMidi: number; amplitude: number }
-export type RecognitionMessage = { progress: number } | { notes: Detection[] } | { error: string }
+export type RecognitionMessage =
+  | { progress: number; phase?: string }
+  | { notes: Detection[] }
+  | { error: string }
 
 export function estimateTempo(notes: Detection[], fallback: number) {
   const times = notes.map((n) => n.startTimeSeconds).sort((a, b) => a - b)

@@ -814,3 +814,29 @@
     margin-top: 8px;
   }
 }
+.lab-compare {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 24px;
+  color: #bdbdc6;
+  font-size: 14px;
+  margin: 24px 0 0;
+}
+.lab-compare .text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lab .theory-strip {
+  margin-top: 16px;
+  padding-top: 18px;
+}
+.theory-strip button[aria-pressed='true'] {
+  background: #cdff571c;
+  border-color: #cdff5799;
+  color: var(--lime);
+}
+.theory-strip button[aria-pressed='true'] strong {
+  color: var(--lime);
+}

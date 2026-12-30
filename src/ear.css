@@ -1,0 +1,48 @@
+.ear-game[data-answered='true'] h2 {
+  margin-top: 22px;
+}
+.ear-notes {
+  margin: 18px auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ear-notes > div {
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+  margin-bottom: 9px;
+}
+.ear-notes button {
+  width: 100px;
+  padding: 6px;
+  color: #cbc7d4;
+  font-size: 13px;
+  background: #24232b;
+  border-radius: 10px;
+  border: 1px solid #c5b4ff26;
+}
+.ear-notes b {
+  display: block;
+  font-size: 19px;
+  color: var(--purple);
+}
+.ear-notes button:hover,
+.ear-notes button[data-active='true'],
+.ear-options button[data-active='true'],
+.echo-seq b[data-active='true'] {
+  border-color: currentColor;
+  background: #373540;
+}
+.ear-game[data-answered='true'] .listen {
+  margin-bottom: 20px;
+}
+.ear-game[data-answered='true'] .echo-notes button {
+  padding-block: 8px;
+}
+.ear-game .result p {
+  line-height: 1.7;
+}
+.ear-game .result .text-link {
+  color: var(--purple);
+  margin-top: 6px;
+}

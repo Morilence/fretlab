@@ -1,10 +1,14 @@
+main.wrap:has(.tr-studio) {
+  width: min(1400px, 91.5%);
+}
 .tr-studio {
   --tr-lime: var(--lime, #c1f86a);
   --tr-edge: #343638;
   --tr-muted: #a1a4a9;
   --tr-surface: #222427;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(346px, 28vw, 394px);
+  align-items: start;
   gap: 20px;
   color: #f5f6f4;
   font-size: 14px;
@@ -26,6 +30,69 @@
 }
 .tr-session:not([hidden]) {
   display: contents;
+}
+.tr-intro,
+.tr-source {
+  grid-column: 1/-1;
+}
+.tr-source,
+.tr-editor {
+  scroll-margin-top: 82px;
+}
+.tr-studio .tr-editor {
+  padding: 20px;
+}
+.tr-speed > span {
+  font-size: 12px;
+  margin-right: 7px;
+}
+.tr-compare,
+.tr-locked {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--tr-muted);
+}
+.tr-locked {
+  padding: 0 9px;
+  height: 35px;
+  background: #111214;
+  border-radius: 8px;
+}
+.tr-compare {
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--tr-edge);
+  margin-bottom: 10px;
+}
+.tr-compare .select {
+  height: 33px;
+  padding: 0 10px;
+  color: #f0f1ef;
+  font-size: 13px;
+}
+.tr-compare .tr-shortcuts > span {
+  min-width: 46px;
+}
+.tr-compare .tr-reset,
+.tr-studio .tr-fine .tr-reset {
+  color: var(--purple);
+}
+.tr-editor .tr-action {
+  padding-inline: 11px;
+}
+@media (max-width: 1139px) {
+  .tr-studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 1140px) and (min-height: 760px) {
+  .tr-studio .tr-harmony {
+    position: sticky;
+    top: 82px;
+  }
 }
 .tr-fine,
 .tr-shortcuts:not(:empty) {
@@ -332,7 +399,8 @@
   background: #2d3225;
 }
 .tr-toolbar {
-  margin: 18px 0;
+  margin: 12px 0;
+  font-size: 13px;
 }
 .tr-challenge {
   padding: 14px 16px;
@@ -396,11 +464,11 @@
 .tr-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(256px, 27%);
-  gap: 20px;
+  gap: 14px;
 }
 .tr-sheet {
   border-radius: 14px;
-  padding: 16px 20px 20px;
+  padding: 13px 14px 15px;
   display: flex;
   flex-direction: column;
   background: #111214;
@@ -707,9 +775,6 @@
 .tr-answers {
   margin-top: 12px;
 }
-.tr-editor {
-  scroll-margin-top: 94px;
-}
 .tr-analyze {
   margin-top: 18px;
   padding: 18px;
@@ -769,19 +834,20 @@
   color: var(--tr-muted);
   font-size: 13px;
   line-height: 1.6;
-  margin-bottom: 15px;
+  margin-bottom: 10px;
 }
 .tr-performance {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 15px;
+  gap: 8px;
   background: #0f1011;
   border: 1px solid #ffffff10;
   border-radius: 15px;
-  padding: 14px 16px;
+  padding: 9px 12px;
 }
 .tr-performance > .guitar-viewport {
   min-width: 0;
+  height: clamp(166px, 24vh, 260px);
 }
 @media (max-width: 640px) {
   .tr-analyze {

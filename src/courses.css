@@ -419,3 +419,20 @@
     padding: 2px 6px;
   }
 }
+.lesson-listen {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  background: #ffffff08;
+  border-radius: 10px;
+  color: #d7d5db;
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 6px 0 0;
+}
+.lesson-listen .text-link {
+  flex-shrink: 0;
+  color: var(--lime);
+  font-size: 14px;
+}

@@ -45,7 +45,7 @@ export default function TabScore({
       })
     const observer = new ResizeObserver(([entry]) => resize(Math.floor(entry.contentRect.width)))
     observer.observe(scroll.current!)
-    const media = window.matchMedia('(min-width: 921px) and (max-height: 920px) and (min-aspect-ratio: 3/2)')
+    const media = window.matchMedia('(min-width: 921px) and (max-height: 1020px) and (min-aspect-ratio: 3/2)')
     const fit = () => setShort(media.matches)
     fit()
     media.addEventListener('change', fit)

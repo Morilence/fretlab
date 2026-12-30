@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { RotateCcw, Volume2 } from 'lucide-react'
 import { analyze, arrange, keys } from './harmonize'
-import { strings } from './music'
+import { names, strings } from './music'
 import { audio } from './audio'
 import { Select } from './ui'
+import { Term } from './Theory'
 import './harmony.css'
 
 export type HarmonyPreferences = { enabled: boolean; tonality: number; pins: Record<number, string> }
@@ -33,6 +34,7 @@ export function useHarmony(steps: number[][][], division = 2, beats = 4, default
       restore({ ...preferences, enabled: value })
     },
     melody,
+    steps,
     key: keys[keyIndex],
     tonality,
     chooseKey(id: number) {
@@ -56,7 +58,7 @@ type Props = {
 }
 
 export default function Harmony({ model, active, onSelect, onStop }: Props) {
-  const { melody, key, bars, enabled } = model
+  const { melody, key, bars, steps, enabled } = model
   const current = Math.max(0, Math.floor(active / melody.slots))
   const chord = bars[current]
   const selected = useRef<HTMLButtonElement>(null)
@@ -71,17 +73,39 @@ export default function Harmony({ model, active, onSelect, onStop }: Props) {
       container.scrollLeft = button.offsetLeft - (container.clientWidth - button.offsetWidth) / 2
     }
   }, [current, bars.length])
-  function preview(choice: typeof chord) {
-    if (!choice) return
+  // Isolate the upper voice for comparison. Recommendations still consider the entire chord.
+  const first = current * melody.slots
+  const top = steps
+    .slice(first, first + melody.slots)
+    .map((group) => Math.max(-1, ...group.map(([s, f]) => strings[s - 1] + f)))
+  const cursor = active - first
+  const focus =
+    top[cursor] >= 0 ? cursor : ([0, 4].find((i) => top[i] >= 0) ?? top.findIndex((midi) => midi >= 0))
+  const note = top[focus] % 12
+  const noteName = (n: number) => key.chords[key.pitches.indexOf(n)]?.tones[0] ?? names[n]
+  const scale = key.pitches.map((n) => 48 + n + (n < key.pitches[0] ? 12 : 0))
+  const tones = chord?.notes.map((n) => 48 + n + (n < chord.notes[0] ? 12 : 0))
+  const degree = chord ? key.chords.indexOf(chord) + 1 : 0
+  const diminished = chord?.degree.endsWith('°')
+  const quality = diminished ? '减三和弦' : chord?.name.endsWith('m') ? '小三和弦' : '大三和弦'
+  const roles = ['根音', '三音', '五音']
+  const role = chord && roles[chord.notes.indexOf(note)]
+  const alternate = key.chords.find(
+    (item) => item.notes.includes(note) !== !!role && !item.degree.endsWith('°')
+  )
+  const accents = chord?.tones.filter((_, i) => melody.bars[current].accents.has(chord.notes[i]))
+
+  function preview(choice: NonNullable<typeof chord>, index?: number) {
     onStop()
-    onSelect(active)
+    onSelect(index === undefined ? active : first + index)
     audio.unlock()
     const at = audio.now() + 0.04
     choice.voicing.forEach(([s, f], i) =>
       audio.note(strings[s - 1] + f, at + i * 0.034, 1.55, 0.7 / Math.sqrt(choice.voicing.length), s)
     )
+    if (index !== undefined) audio.note(top[index], at + 0.23, 1.35, 0.86)
   }
-  const accents = chord?.tones.filter((_, i) => melody.bars[current].accents.has(chord.notes[i]))
+
   return (
     <section className="tr-panel tr-harmony">
       <div className="tr-head">
@@ -89,7 +113,48 @@ export default function Harmony({ model, active, onSelect, onStop }: Props) {
           <span>03</span>自动配和弦
         </h2>
         {!!melody.count && (
-          <div className="tr-group">
+          <button
+            className="tr-switch"
+            aria-pressed={enabled}
+            onClick={() => {
+              onStop()
+              model.setEnabled(!enabled)
+            }}
+          >
+            随谱伴奏
+            <i />
+          </button>
+        )}
+      </div>
+      {!melody.count ? (
+        <div className="hm-empty">
+          <h3>哪几个音最值得先听？</h3>
+          <p>先找每小节第 1 拍和第 3 拍。它们落在重拍上，配和弦时会优先考虑。</p>
+          <div className="hm-steps">
+            {['1', '&', '2', '&', '3', '&', '4', '&'].map((beat, i) => (
+              <span key={i}>{beat}</span>
+            ))}
+          </div>
+          <p>写下一个音，或识别一段录音，就能在这里试着给同一段旋律换和弦。</p>
+          <Term topic="beat" label="听听重拍在哪里" onOpen={onStop} />
+        </div>
+      ) : (
+        <>
+          <div className="hm-key">
+            <Term
+              topic="key"
+              label="伴奏调性"
+              onOpen={onStop}
+              root={key.pitches[0]}
+              tonic={key.chords[0].tones[0]}
+              pitches={scale}
+              detail={
+                key.label +
+                ' 里的七个音是 ' +
+                key.chords.map((c) => c.tones[0]).join('、') +
+                '。自动选调会参考全谱的常用音、重拍和首尾低音。换调会重新推荐所有小节的和弦。'
+              }
+            />
             <Select
               label="伴奏调性"
               value={model.tonality + 1}
@@ -99,27 +164,10 @@ export default function Harmony({ model, active, onSelect, onStop }: Props) {
                 model.chooseKey(value - 1)
               }}
             />
-            <button
-              className="tr-switch"
-              aria-pressed={enabled}
-              onClick={() => {
-                onStop()
-                model.setEnabled(!enabled)
-              }}
-            >
-              随谱伴奏
-              <i />
-            </button>
           </div>
-        )}
-      </div>
-      {!melody.count ? (
-        <p className="tr-hint">在谱上记下旋律，就能按小节推荐和弦并试听。</p>
-      ) : (
-        <>
-          <p className="tr-hint">
-            根据旋律推荐的伴奏可能与原曲不同。选中小节，点下方和弦替换并试听。开启「随谱伴奏」后，播放和导出的谱面都会带上和弦。
-            {melody.count < 3 && model.tonality < 0 ? '音高种类较少，可手动选调。' : ''}
+          <p className="hm-caption">
+            {melody.count < 3 && model.tonality < 0 ? '音高种类少，可手动试调。' : '推荐仅供参考。'}
+            {enabled ? '播放和导出都会带上和弦。' : '开启随谱伴奏可一起播放、导出。'}
           </p>
           <div className="hm-bars" aria-label="逐小节伴奏">
             {bars.map((item, i) => (
@@ -140,27 +188,111 @@ export default function Harmony({ model, active, onSelect, onStop }: Props) {
             ))}
           </div>
           {chord ? (
-            <div className="hm-detail">
+            <>
               <div className="hm-tone">
                 <button className="tr-action" onClick={() => preview(chord)}>
-                  <Volume2 size={16} />
+                  <Volume2 size={15} />
                   试听 {chord.name}
                 </button>
-                <span>
-                  和弦音 <b>{chord.tones.join(' · ')}</b>
-                  {accents?.length ? '，重拍落在 ' + accents.join('、') : ''}
-                  <br />
-                  伴奏指法（6 → 1 弦）{' '}
-                  <b>
-                    {[6, 5, 4, 3, 2, 1]
-                      .map((s) => chord.voicing.find(([line]) => line === s)?.[1] ?? '×')
-                      .join(' · ')}
-                  </b>
-                </span>
+                <Term
+                  topic="degree"
+                  label={chord.degree + ' · 第 ' + degree + ' 级'}
+                  root={key.pitches[0]}
+                  tonic={key.chords[0].tones[0]}
+                  pitches={scale.slice(0, degree)}
+                  onOpen={onStop}
+                  detail={
+                    key.label +
+                    ' 从 ' +
+                    key.chords[0].tones[0] +
+                    ' 开始数，第 ' +
+                    degree +
+                    ' 个音是 ' +
+                    chord.tones[0] +
+                    '。从它开始，沿音阶隔一个取一个，就得到 ' +
+                    chord.tones.join('、') +
+                    '。'
+                  }
+                />
+                <Term
+                  topic={diminished ? 'diminished' : 'triad'}
+                  label={quality}
+                  onOpen={onStop}
+                  root={chord.notes[0]}
+                  tonic={chord.tones[0]}
+                  pitches={tones}
+                  detail={
+                    chord.name +
+                    ' 的根音、三音、五音依次是 ' +
+                    chord.tones.join('、') +
+                    '。' +
+                    (diminished
+                      ? '° 代表减三和弦，两个相邻音之间都是三个半音。'
+                      : '根音到三音相差 ' + ((chord.notes[1] - chord.notes[0] + 12) % 12) + ' 个半音。')
+                  }
+                />
               </div>
-              <div className="hm-options">
-                <span>第 {current + 1} 小节</span>
-                <div>
+              <p className="hm-description">
+                <Term
+                  topic="chordTone"
+                  onOpen={onStop}
+                  root={chord.notes[0]}
+                  tonic={chord.tones[0]}
+                  pitches={tones}
+                  detail={
+                    '推荐时先看第 1、3 拍，再参考其他音和相邻小节。' +
+                    (accents?.length
+                      ? '这两拍里，' + accents.join('、') + ' 属于 ' + chord.name + '。'
+                      : '这两拍上没有新弹出的 ' + chord.name + ' 和弦音。听听其余几拍，试试别的和弦。') +
+                    '和弦外音也可以保留，听听它随后往哪里走。'
+                  }
+                />{' '}
+                <b>{chord.tones.join(' · ')}</b>
+                {accents?.length ? '　重拍有 ' + accents.join('、') : ''}
+                <br />
+                伴奏指法（6 → 1 弦）{' '}
+                <b>
+                  {[6, 5, 4, 3, 2, 1]
+                    .map((s) => chord.voicing.find(([line]) => line === s)?.[1] ?? '×')
+                    .join(' · ')}
+                </b>
+              </p>
+              <div className="hm-lab">
+                <div className="tr-head">
+                  <strong>第 {current + 1} 小节 · 保留旋律换和弦</strong>
+                  <button
+                    className="hm-undo"
+                    disabled={model.pins[current] !== chord.name}
+                    onClick={() => {
+                      onStop()
+                      model.replace(current, '')
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    恢复推荐
+                  </button>
+                </div>
+                <p className="hm-caption">点一格听最高音，再换下面的和弦听对比。</p>
+                <div className="hm-steps">
+                  {top.map((midi, i) => (
+                    <button
+                      key={i}
+                      disabled={midi < 0}
+                      aria-pressed={focus === i}
+                      aria-label={
+                        '第 ' +
+                        (i + 1) +
+                        ' 格' +
+                        (midi >= 0 ? '，听 ' + noteName(midi % 12) + ' 配 ' + chord.name : '，休止')
+                      }
+                      onClick={() => preview(chord, i)}
+                    >
+                      <small>{i % 2 ? '&' : i / 2 + 1}</small>
+                      {midi >= 0 ? noteName(midi % 12) : '–'}
+                    </button>
+                  ))}
+                </div>
+                <div className="hm-options">
                   {key.chords.map((candidate) => (
                     <button
                       key={candidate.name}
@@ -169,26 +301,27 @@ export default function Harmony({ model, active, onSelect, onStop }: Props) {
                       aria-pressed={candidate === chord}
                       onClick={() => {
                         if (chord !== candidate) model.replace(current, candidate.name)
-                        preview(candidate)
+                        preview(candidate, focus)
                       }}
                     >
                       {candidate.name}
+                      <small>{candidate.degree}</small>
                     </button>
                   ))}
                 </div>
-                <button
-                  className="hm-undo"
-                  disabled={model.pins[current] !== chord.name}
-                  onClick={() => {
-                    onStop()
-                    model.replace(current, '')
-                  }}
-                >
-                  <RotateCcw size={14} />
-                  恢复推荐
-                </button>
+                <p className="hm-result">
+                  {focus === 0 || focus === 4 ? '重拍' : '这格'}的 <b>{noteName(note)}</b> 是 {chord.name} 的
+                  {role ?? '和弦外音'}。
+                  {alternate
+                    ? '试试 ' +
+                      alternate.name +
+                      '，听它变成' +
+                      (roles[alternate.notes.indexOf(note)] ?? '和弦外音') +
+                      '的感觉。'
+                    : '这个音在调外，试着换调，听听它的色彩。'}
+                </p>
               </div>
-            </div>
+            </>
           ) : (
             <p className="tr-hint">第 {current + 1} 小节没有音符，伴奏在这里休息。</p>
           )}

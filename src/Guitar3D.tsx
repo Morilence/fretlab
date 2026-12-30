@@ -223,13 +223,15 @@ function mountGuitar(
   const projected = new T.Vector3()
   const fretCenters: number[] = []
   const xAt = (f: number) => (f === 0 ? nut - 30 : (fretX(f - 1, count) + fretX(f, count)) / 2)
+  const studio = !!host.closest('.stage')
   function position() {
     const compact = scroller.clientWidth < 720
     const narrowHeight = compact
       ? T.MathUtils.clamp(height * 1.14, 256, 340)
-      : T.MathUtils.clamp((1488 * height) / width, 335, 530)
+      : T.MathUtils.clamp((1488 * height) / width, studio ? 408 : 335, 530)
     const broadHeight = T.MathUtils.clamp((2310 * height) / width, 685, 800)
-    const w = T.MathUtils.lerp(1488, 2310, zoom)
+    const nearWidth = studio ? T.MathUtils.clamp((width * 408) / height, 1488, 1680) : 1488
+    const w = T.MathUtils.lerp(nearWidth, 2310, zoom)
     const h = T.MathUtils.lerp(narrowHeight, broadHeight, zoom)
     camera.left = -w / 2
     camera.right = w / 2
@@ -304,7 +306,10 @@ function mountGuitar(
       const first = active >= 0 ? active : controls.findIndex((b) => b.classList.contains('g3-mark'))
       const start = xAt(Math.floor(Math.max(0, first) / 6))
       // Align to the final near view even if the camera is still zooming back.
-      scroller.scrollLeft = Math.max(((nut - 30) * width) / 1488 - 54, (start * width) / 1488 - viewport * 0.3)
+      scroller.scrollLeft = Math.max(
+        ((nut - 30) * width) / 1488 - 54,
+        (start * width) / 1488 - viewport * 0.3
+      )
     }
     invalidate()
   }

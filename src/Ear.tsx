@@ -14,9 +14,11 @@ import {
 } from 'lucide-react'
 import { audio } from './audio'
 import TabScore from './TabScore'
-import { names, pitch, scales, spell, strum, useSaved, useTransport } from './music'
+import { Term } from './Theory'
+import { names, pitch, scales, spell, strings, strum, useSaved, useTransport } from './music'
 import { PlayIcon, Sticker } from './ui'
 import './practice.css'
+import './ear.css'
 
 const games = [
   [
@@ -34,8 +36,8 @@ const games = [
   [
     '猜和弦',
     '听听这是哪种和弦。',
-    '先听三音。小三和弦的三音比大三和弦低一品。若听到大三和弦上还叠着小七度的紧张感，试一试属七和弦。',
-    10,
+    '点「分解试听」，注意第二个音。大三和弦从第一个音往上走四品，小三和弦只走三品。属七和弦在大三和弦上又多了一个音。',
+    8,
   ],
   [
     '旋律回声',
@@ -70,6 +72,35 @@ function question(mode: number) {
 }
 
 type Question = ReturnType<typeof question>
+type Playback = 'normal' | 'slow' | 'compare' | 'input' | number
+
+function feedback(mode: number, q: Question, picked: number, typed: number[]) {
+  if (mode === 3) {
+    const i = typed.findIndex((n, j) => n !== q.notes[j])
+    if (i < 0) return '2 弦品号 ' + q.notes.map((n) => n - 59).join(' → ') + '。试着边哼边弹一遍。'
+    const delta = q.notes[i] - typed[i]
+    return `先改第 ${i + 1} 个音。你弹的是 ${pitch(typed[i])}，往${delta > 0 ? '高' : '低'}品移 ${Math.abs(delta)} 品就是 ${pitch(q.notes[i])}。`
+  }
+  if (mode === 2) {
+    const third = spell(q.root % 12, q.notes[1] - q.root)
+    const seventh = spell(q.root % 12, 10)
+    const change = (picked === 1) !== (q.answer === 1)
+    const focus = change
+      ? `第二个音从 ${spell(q.root % 12, q.samples[picked][1] - q.root)} ${picked === 1 ? '升' : '降'}一品到 ${third}。`
+      : `从根音往上 ${q.notes[1] - q.root} 品，就是三音 ${third}。`
+    if (q.answer === 2) return focus + `在大三和弦上加小七度音 ${seventh}，得到属七和弦。`
+    if (picked === 2) return focus + `原题没有最后那个 ${seventh}。`
+    return focus
+  }
+  const delta = q.notes[1] - q.root
+  const movement = delta ? `${delta > 0 ? '往高品' : '往低品'}移 ${Math.abs(delta)} 品` : '原地再弹一次'
+  const fix = q.notes[1] - q.samples[picked][1]
+  return (
+    `同一根弦上，${movement}。` +
+    (fix ? `原题的第二个音比所选示例${fix > 0 ? '高' : '低'} ${Math.abs(fix)} 个半音。` : '一品正好是一个半音。')
+  )
+}
+
 function fresh(mode: number, retry?: Question[]) {
   return {
     questions: retry ?? Array.from({ length: 5 }, () => question(mode)),
@@ -95,8 +126,7 @@ export default function Ear({ lesson }: { lesson?: number }) {
   const last = round === questions.length
   const [best, saveBest] = useSaved('best', [0, 0, 0, 0])
   const [hint, showHint] = useState(false)
-  const [alternate, setAlternate] = useState(false)
-  const [replaying, replay] = useState(false)
+  const [playback, setPlayback] = useState<Playback>('normal')
   const t = useTransport()
   function update(patch: Partial<typeof session>) {
     store((prev) => ({ ...prev, [mode]: { ...(prev[mode] ?? session), ...patch } }))
@@ -105,42 +135,45 @@ export default function Ear({ lesson }: { lesson?: number }) {
   const answered = picked >= 0
   const correct = echo ? typed.every((n, i) => q.notes[i] === n) : picked === q.answer
   const game = games[mode]
-  const reveal =
-    mode === 0
-      ? pitch(q.notes[0]) +
-        ' → ' +
-        pitch(q.notes[1]) +
-        '，' +
-        (q.answer === 1
-          ? '两音同高。'
-          : (q.answer ? '上行' : '下行') + Math.abs(q.notes[1] - q.notes[0]) + ' 个半音。')
-      : mode === 1
-        ? pitch(q.root) +
-          ' → ' +
-          pitch(q.notes[1], spell(q.root % 12, distances[q.answer])) +
-          '，相隔 ' +
-          distances[q.answer] +
-          ' 个半音。'
-        : mode === 2
-          ? '从低到高是 ' +
-            q.notes.map((n) => spell(q.root % 12, n - q.root)).join('、') +
-            '。' +
-            [
-              '根音向上叠大三度，再叠小三度。',
-              '根音向上叠小三度，再叠大三度。',
-              '在大三和弦上加一个小七度音。',
-            ][q.answer]
-          : '2 弦品号为 ' + q.notes.map((n) => n - 59).join(' → ') + '。'
-  function listen(notes = q.notes, slow = false) {
-    replay(notes === q.notes)
+  const comparing = t.playing && playback === 'compare'
+  const span = mode === 2 ? 1 : q.notes.length
+  const mine = (comparing && t.pos < span) || (t.playing && playback === 'input')
+  const option = mine ? picked : t.playing && typeof playback === 'number' ? playback : q.answer
+  const sounding = echo ? (mine ? typed : q.notes) : q.samples[option]
+  const position = comparing ? t.pos % span : t.pos
+  // Use one string for every alternative so the fret numbers remain comparable.
+  const lowest = echo ? 59 : Math.min(...q.samples.flat())
+  const string = strings.findIndex((midi) => midi <= lowest) + 1
+  const normal = t.playing && playback === 'normal'
+  const slower = t.playing && playback === 'slow'
+  function listen(take: Playback = 'normal', target = q) {
+    if (target === q && t.playing && take === playback) return t.stop()
+    setPlayback(take)
     update({ heard: true })
-    setAlternate(slow)
-    if (mode === 2) t.start(1, slow ? 2.45 : 1.65, (_, at) => strum(notes, at, 1.55, 0.7, slow ? 0.3 : 0.028))
-    else t.start(notes.length, slow ? 0.92 : 0.58, (i, at) => audio.note(notes[i], at, slow ? 0.82 : 0.52))
+    if (mode === 2 && take === 'slow') {
+      t.start(target.notes.length, 0.55, (i, at) => audio.note(target.notes[i], at, 1.2))
+      return
+    }
+    const slow = take === 'slow'
+    const answer = typeof take === 'number' ? target.samples[take] : target.notes
+    const pickedNotes = echo ? typed : q.samples[picked]
+    const count = take === 'compare' ? span * 2 : take === 'input' ? typed.length : span
+    let beat = 0
+    const interval = () => {
+      if (mode === 2) return 1.85
+      if (take === 'compare' && ++beat === span) return 1.05
+      return slow ? 0.92 : 0.63
+    }
+    t.start(count, interval, (i, at) => {
+      const notes = take === 'input' || (take === 'compare' && i < span) ? pickedNotes : answer
+      if (mode === 2) strum(notes, at, 1.3, 0.7, take === 'compare' ? 0.14 : 0.028)
+      else audio.note(notes[i % span], at, slow ? 0.82 : 0.48, 0.86, echo ? 2 : undefined)
+    })
   }
   function respond(i: number) {
     if (answered || !heard) return
     t.stop()
+    showHint(false)
     const ok = echo ? correct : i === q.answer
     const total = points + Number(ok)
     update({
@@ -165,7 +198,7 @@ export default function Ear({ lesson }: { lesson?: number }) {
     }
     showHint(false)
     update({ round: round + 1, picked: -1, typed: [] })
-    listen(questions[round].notes)
+    listen('normal', questions[round])
   }
   return (
     <>
@@ -197,7 +230,7 @@ export default function Ear({ lesson }: { lesson?: number }) {
             <ArrowRight size={15} />
           </a>
         </div>
-        <section className="panel ear-game">
+        <section className="panel ear-game" data-answered={answered && !complete}>
           <div className="row spaced ear-top">
             <span>
               {review ? '错题 ' : '第 '}
@@ -249,39 +282,79 @@ export default function Ear({ lesson }: { lesson?: number }) {
           ) : (
             <>
               <h2>{game[1]}</h2>
-              <div className={'wave' + (t.playing ? ' moving' : '')}>
-                {Array.from({ length: 41 }, (_, i) => (
-                  <i
-                    key={i}
-                    style={{
-                      height: 10 + Math.sqrt(1 - ((i - 20) / 20) ** 2) * (18 + 38 * Math.cos(i * 37) ** 2),
-                      animationDelay: -i * 0.13 + 's',
-                    }}
-                  />
-                ))}
-              </div>
+              {answered ? (
+                <div className="ear-notes">
+                  <div>
+                    {sounding.map((n, i) => (
+                      <button
+                        key={i}
+                        data-active={t.playing && ((mode === 2 && !slower) || position === i)}
+                        onClick={() => {
+                          t.stop()
+                          audio.note(n, undefined, 1, 0.86, string)
+                        }}
+                      >
+                        <b>{pitch(n, mode === 1 || mode === 2 ? spell(q.root % 12, n - q.root) : names[n % 12])}</b>
+                        {string} 弦 {n - strings[string - 1]} 品
+                      </button>
+                    ))}
+                  </div>
+                  {mine ? '你的答案' : option === q.answer ? '原题' : '对照'}{!echo && ' · ' + options[mode][option]}
+                  {' · '}{mode === 2 ? '在同一根弦上逐个找音' : '点音名单听'}{!echo && '，点下方选项对比'}
+                </div>
+              ) : (
+                <div className={'wave' + (t.playing ? ' moving' : '')}>
+                  {Array.from({ length: 41 }, (_, i) => (
+                    <i
+                      key={i}
+                      style={{
+                        height: 10 + Math.sqrt(1 - ((i - 20) / 20) ** 2) * (18 + 38 * Math.cos(i * 37) ** 2),
+                        animationDelay: -i * 0.13 + 's',
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
               <div className="row listen">
-                <button className="primary" onClick={() => (t.playing && !alternate ? t.stop() : listen())}>
-                  <PlayIcon active={t.playing && !alternate} />
-                  {t.playing && !alternate ? '停止播放' : heard ? '再听一次' : '播放题目'}
+                <button className="primary" onClick={() => listen()}>
+                  <PlayIcon active={normal} />
+                  {normal ? '停止播放' : heard ? '再听一次' : '播放题目'}
                 </button>
-                <button
-                  className={'outline' + (alternate && t.playing ? ' active' : '')}
-                  onClick={() => (alternate && t.playing ? t.stop() : listen(q.notes, true))}
-                >
-                  {alternate && t.playing ? '停止试听' : mode === 2 ? '分解试听' : '慢速试听'}
+                <button className={'outline' + (slower ? ' active' : '')} onClick={() => listen('slow')}>
+                  {slower ? '停止试听' : mode === 2 ? '分解试听' : '慢速试听'}
                 </button>
+                {answered && !correct && (
+                  <button className={'outline' + (comparing ? ' active' : '')} onClick={() => listen('compare')}>
+                    <PlayIcon active={comparing} />
+                    {comparing ? '停止对比' : '听我的答案 → 原题'}
+                  </button>
+                )}
               </div>
-              <button className="hint-button" onClick={() => showHint(!hint)}>
-                <Lightbulb size={15} />
-                {hint ? '收起提示' : '给我一点提示'}
-              </button>
-              {hint && <p className="ear-hint">{game[2]}</p>}
+              {!answered && (
+                <button className="hint-button" onClick={() => showHint(!hint)}>
+                  <Lightbulb size={15} />
+                  {hint ? '收起提示' : '给我一点提示'}
+                </button>
+              )}
+              {hint && (
+                <p className="ear-hint">
+                  {game[2]}
+                  <Term
+                    topic={mode === 2 ? 'third' : mode === 1 ? 'interval' : 'semitone'}
+                    label={mode === 2 ? '比较大小三度' : mode === 1 ? '试听音程' : '听听相邻两品'}
+                    onOpen={t.stop}
+                  />
+                </p>
+              )}
               {echo ? (
                 <div className="echo-area">
                   <div className="echo-seq">
                     {q.notes.map((n, i) => (
-                      <b className={answered ? (typed[i] === n ? 'yes' : 'no') : ''} key={i}>
+                      <b
+                        key={i}
+                        className={answered ? (typed[i] === n ? 'yes' : 'no') : ''}
+                        data-active={mine && position === i}
+                      >
                         {typed[i] ? typed[i] - 59 : '–'}
                       </b>
                     ))}
@@ -289,7 +362,10 @@ export default function Ear({ lesson }: { lesson?: number }) {
                       className="icon"
                       aria-label="退一格"
                       disabled={answered || !typed.length}
-                      onClick={() => update({ typed: typed.slice(0, -1) })}
+                      onClick={() => {
+                        t.stop()
+                        update({ typed: typed.slice(0, -1) })
+                      }}
                     >
                       <Delete size={19} />
                     </button>
@@ -301,7 +377,7 @@ export default function Ear({ lesson }: { lesson?: number }) {
                         disabled={!heard}
                         onClick={() => {
                           t.stop()
-                          audio.note(59 + f)
+                          audio.note(59 + f, undefined, 1, 0.86, 2)
                           if (!answered && typed.length < 4) update({ typed: [...typed, 59 + f] })
                         }}
                       >
@@ -310,9 +386,15 @@ export default function Ear({ lesson }: { lesson?: number }) {
                     ))}
                   </div>
                   {!answered && (
-                    <button className="primary" disabled={typed.length !== 4} onClick={() => respond(0)}>
-                      核对答案
-                    </button>
+                    <div className="row listen">
+                      <button className="outline" disabled={!typed.length} onClick={() => listen('input')}>
+                        <PlayIcon active={mine} />
+                        {mine ? '停止回放' : '回放我的输入'}
+                      </button>
+                      <button className="primary" disabled={typed.length !== 4} onClick={() => respond(0)}>
+                        核对答案
+                      </button>
+                    </div>
                   )}
                 </div>
               ) : (
@@ -322,7 +404,8 @@ export default function Ear({ lesson }: { lesson?: number }) {
                       key={o}
                       disabled={!heard}
                       className={answered ? (i === q.answer ? 'yes' : i === picked ? 'no' : '') : ''}
-                      onClick={() => (answered ? listen(q.samples[i]) : respond(i))}
+                      data-active={answered && t.playing && option === i}
+                      onClick={() => (answered ? listen(i) : respond(i))}
                     >
                       {answered &&
                         (i === q.answer ? (
@@ -337,6 +420,33 @@ export default function Ear({ lesson }: { lesson?: number }) {
                   ))}
                 </div>
               )}
+              {answered && (
+                <div className="result">
+                  <div>
+                    <h3 className={correct ? 'yes' : 'no'}>{correct ? '听对了！' : '再对比一下'}</h3>
+                    <p>
+                      {feedback(mode, q, picked, typed)}
+                      <Term
+                        topic={mode === 2 ? (q.answer === 2 ? 'seventh' : 'third') : mode === 1 ? 'interval' : 'semitone'}
+                        label={mode === 2 ? '听懂和弦' : mode === 1 ? '理解音程' : '理解半音'}
+                        root={q.notes[0] % 12}
+                        pitches={mode === 1 || mode === 2 ? q.notes : [q.notes[0], q.notes[0] + 1, q.notes[0] + 2]}
+                        together={mode === 2}
+                        onOpen={t.stop}
+                      />
+                    </p>
+                    {mode === 2 && (
+                      <a className="text-link" href={`#/tools/chords?root=${q.root % 12}&type=${q.answer}`}>
+                        看 {names[q.root % 12]}{['', 'm', '7'][q.answer]} 的实际按法 <ArrowRight size={14} />
+                      </a>
+                    )}
+                  </div>
+                  <button className="primary" onClick={next}>
+                    {last ? '查看成绩' : '下一题'}
+                    <ArrowRight size={16} />
+                  </button>
+                </div>
+              )}
               {answered && echo && (
                 <div className="echo-score">
                   正确旋律 · 点谱重听单音
@@ -344,33 +454,12 @@ export default function Ear({ lesson }: { lesson?: number }) {
                     compact
                     division={1}
                     steps={q.notes.map((n) => [[2, n - 59]])}
-                    active={replaying ? t.pos : -1}
+                    active={mine ? -1 : position}
                     onSelect={(i) => {
                       t.stop()
                       audio.note(q.notes[i], undefined, 1, 0.86, 2)
                     }}
                   />
-                </div>
-              )}
-              {answered && (
-                <div className="result">
-                  <div>
-                    <h3 className={correct ? 'yes' : 'no'}>{correct ? '听对了！' : '再对比一下'}</h3>
-                    <p>
-                      {reveal}
-                      {echo && (
-                        <button className="text-link listen-mine" onClick={() => listen(typed)}>
-                          <Volume2 size={15} />
-                          听我的答案
-                        </button>
-                      )}
-                      {!echo && '点击上方选项可对比试听。'}
-                    </p>
-                  </div>
-                  <button className="primary" onClick={next}>
-                    {last ? '查看成绩' : '下一题'}
-                    <ArrowRight size={16} />
-                  </button>
                 </div>
               )}
             </>

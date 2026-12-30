@@ -413,7 +413,7 @@ main.wrap h1 {
     padding-top: clamp(16px, 2.4vh, 32px);
   }
   .stage {
-    height: clamp(244px, min(28vw, calc(100svh - 14vw - 252px)), 520px);
+    height: min(28vw, 560px);
   }
   .console {
     padding-top: 12px;
@@ -552,5 +552,157 @@ main.wrap h1 {
   }
   .study-title h1 {
     font-size: 22px;
+  }
+}
+@media (min-width: 921px) {
+  .studio {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100svh - clamp(62px, 4.65vw, 76px) + 6.3vw - 16px);
+  }
+  .stage {
+    min-height: 216px;
+  }
+  .study-title p {
+    font-size: clamp(14px, 1.15vw, 20px);
+  }
+  .studio-top,
+  .console {
+    flex: none;
+  }
+}
+.study-heading,
+.pulse-box,
+.beats,
+.studio-rate {
+  display: flex;
+  align-items: center;
+}
+.study-heading {
+  gap: 1.5vw;
+  font-size: clamp(13px, 1vw, 17px);
+}
+.study-heading h1 {
+  white-space: nowrap;
+}
+.transport {
+  gap: clamp(13px, 2vw, 40px);
+}
+.scrub {
+  gap: 1.7vw;
+  padding-inline: 2vw;
+}
+.pulse-box {
+  gap: clamp(12px, 1.2vw, 19px);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.transport button:is(.pulse, .tempo-button, .coach-button) {
+  width: auto;
+  gap: 6px;
+}
+.transport .pulse {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 1px 4px;
+  font-size: 12px;
+  color: #bbb;
+}
+.pulse svg {
+  grid-row: 1/3;
+}
+.transport .pulse > span:last-child {
+  font-size: 11px;
+  line-height: 1;
+}
+.beats {
+  gap: 4px;
+  align-self: end;
+}
+.beats i {
+  height: 10px;
+  width: 5px;
+  border-radius: 5px;
+  background: #626269;
+}
+.beats i:first-child {
+  height: 15px;
+}
+.pulse[aria-pressed='true'] i {
+  background: #cdff5770;
+}
+.pulse .beats i.now {
+  background: var(--lime);
+  box-shadow: 0 0 8px #cdff5799;
+}
+.tempo-button {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tempo-button small {
+  font-size: 0.8em;
+  color: #bcbcbf;
+}
+.coach-button span {
+  font-size: 0.85em;
+}
+.studio-options input[type='range'] {
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  appearance: none;
+  background: none;
+}
+.studio-options input[type='range']::-webkit-slider-runnable-track {
+  height: 7px;
+  border-radius: 8px;
+  background: #52545a;
+}
+.studio-options input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  background: var(--lime);
+  width: 22px;
+  height: 22px;
+  margin-top: -7px;
+  border-radius: 50%;
+  box-shadow: 0 0 14px #cdff5733;
+}
+.studio-options .icon,
+.studio-presets button {
+  color: var(--text);
+  background: #303136;
+  border-radius: 10px;
+  border: 1px solid #45474c;
+  height: 39px;
+  min-width: 40px;
+}
+.studio-options .icon:hover,
+.studio-presets button:hover,
+.studio-presets button[aria-pressed='true'] {
+  color: var(--lime);
+  border-color: #cdff5777;
+}
+.studio-presets button {
+  flex: 1;
+}
+.studio-rate {
+  color: #d1d0d6;
+  font-size: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #ffffff1a;
+}
+.studio-rate b,
+.studio-rate button:enabled {
+  color: var(--lime);
+}
+@media (max-width: 1170px) {
+  .coach-button span {
+    display: none;
+  }
+  .study-title p {
+    font-size: 13px;
+  }
+  .studio-switch .select:before {
+    display: none;
   }
 }

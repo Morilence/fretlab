@@ -26,6 +26,10 @@ export function waveData(size: number, rate: number) {
   return data
 }
 
+function recognitionWorker() {
+  return new Worker(new URL('./recognition.worker.ts', import.meta.url), { type: 'module' })
+}
+
 export default function AnalyzeAudio({
   visible,
   samples,
@@ -48,6 +52,9 @@ export default function AnalyzeAudio({
   onResult: (notes: Detection[], track: string) => void
 }) {
   const worker = useRef<Worker | null>(null)
+  const recognizer = useRef<Worker | null>(null)
+  const [phase, setPhase] = useState('')
+  const [elapsed, setElapsed] = useState(0)
   const [progress, setProgress] = useState<number | null>(null)
   const [splitting, setSplitting] = useState(false)
   const [stems, setStems] = useState<Stems | null>(null)
@@ -56,7 +63,37 @@ export default function AnalyzeAudio({
   const [error, setError] = useState('')
   const limit = end - start > 30.001
   const busy = progress !== null
-  useEffect(() => () => worker.current?.terminate(), [])
+  useEffect(
+    () => () => {
+      worker.current?.terminate()
+      recognizer.current?.terminate()
+    },
+    []
+  )
+  useEffect(() => {
+    if (!visible || !samples || limit) return
+    // A/B changes remount this component. Let a drag settle before preloading.
+    const prepare = window.setTimeout(() => {
+      if (recognizer.current || worker.current) return
+      try {
+        const engine = recognitionWorker()
+        engine.onerror = () => {
+          engine.terminate()
+          recognizer.current = null
+        }
+        recognizer.current = engine
+      } catch {
+        // Report unsupported workers on an explicit request.
+      }
+    }, 500)
+    return () => window.clearTimeout(prepare)
+  }, [samples, visible, limit])
+  useEffect(() => {
+    if (!busy) return
+    const start = performance.now()
+    const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - start) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [busy])
   useEffect(() => {
     if (!visible) cancel()
   }, [visible])
@@ -79,6 +116,7 @@ export default function AnalyzeAudio({
       : stems![source].slice()
   }
   function cancel() {
+    if (worker.current === recognizer.current) recognizer.current = null
     worker.current?.terminate()
     worker.current = null
     setProgress(null)
@@ -128,17 +166,24 @@ export default function AnalyzeAudio({
     try {
       const engine = split
         ? new Worker(new URL('./split.worker.ts', import.meta.url), { type: 'module' })
-        : new Worker(new URL('./recognition.worker.ts', import.meta.url), { type: 'module' })
+        : (recognizer.current ??= recognitionWorker())
+      setElapsed(0)
+      setPhase('载入识别引擎')
       worker.current = engine
       setProgress(0)
       setSplitting(split)
       engine.onerror = failed
       engine.onmessage = ({ data }: MessageEvent<Result>) => {
+        if (worker.current !== engine) return
         if ('progress' in data) {
+          if (data.phase) setPhase(data.phase)
           setProgress(split ? Math.round(data.progress * 100) : data.progress)
           return
         }
-        cancel()
+        if ('notes' in data) {
+          worker.current = null
+          setProgress(null)
+        } else cancel()
         if ('error' in data) setError(data.error)
         else if ('melody' in data) {
           setStems(data)
@@ -160,15 +205,24 @@ export default function AnalyzeAudio({
     if (error) return error
     if (busy) {
       if (splitting) return '正在本机分轨 · ' + progress + '%'
-      return progress === 0 ? '正在加载 Basic Pitch…' : '正在本机识别音符 · ' + progress + '%'
+      return (
+        phase +
+        (progress ? ' · ' + progress + '%' : '…') +
+        '　' +
+        elapsed +
+        ' 秒' +
+        (elapsed >= 5 ? ' · 首次分析可能较久，可取消后截取 2–5 秒试听。' : '')
+      )
     }
     if (samples === undefined) return '自动分析支持可解码的音频，最长 20 分钟、最大 60 MB。'
     if (limit) return '拖动时间轴设置 A、B，选取不超过 30 秒的一段。'
     if (!samples) return '正在准备音频…'
     if (reviewing) return '正在预览识别谱。写入或放弃后可重新识别。'
     if (!stems) return '本机分析 A/B 选段。单把吉他可直接识别，混合录音可先分轨试听。'
-    if (track === 'percussion') return '打击轨可用于听节奏。选其他音轨来识别音高。'
-    if (track === 'bass') return '低于 6 弦空弦的低音将升高一个八度，方便在标准调弦下演奏。'
+    if (track === 'percussion') return '跟着重拍数 1、2、3、4，试着找到小节开头。选其他音轨来识别音高。'
+    if (track === 'bass') return '听重拍上的低音，猜一猜和弦根音，再用伴奏核对。低于 6 弦空弦的音会上移八度。'
+    if (track === 'backing') return '留意伴奏在哪一拍换和弦，再对照低音轨。分轨可能串音。'
+    if (track === 'melody') return '先哼出旋律，再对照原音找漏音。点音轨独听，频谱分离可能串音。'
     return '点音轨独听并选中。频谱分离可能串音，请比较原音后再识别。'
   }
 
@@ -218,7 +272,7 @@ export default function AnalyzeAudio({
           )
         )}
       </div>
-      {busy && <progress aria-label="分析进度" max={100} value={progress} />}
+      {busy && <progress aria-label="分析进度" max={100} value={progress || undefined} />}
       {stems && (
         <div className="tr-stems">
           {(Object.keys(tracks) as Track[]).map((name) => (

@@ -50,7 +50,10 @@ export function Modal({ title, close, children }: { title: string; close: () => 
   return (
     <dialog
       ref={ref}
-      onCancel={close}
+      onCancel={(event) => {
+        event.stopPropagation()
+        close()
+      }}
       onClick={(e) => {
         if (e.target === ref.current) close()
       }}

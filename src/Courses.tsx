@@ -98,6 +98,35 @@ export default function Courses({ completed, last }: { completed: number[]; last
   )
 }
 
+// Indices refer to the existing TAB, so the listening prompts use the same
+// fingerings and cursor as the full lesson. Keep rests in rhythmic examples.
+const contrasts: [number[], string][] = [
+  [[0, 5], '两条 E 弦，同名却相隔两个八度。'],
+  [[0, 1, 0, 2], '从 E 出发，先走一品，再走两品。'],
+  [[0, 1, 2, 3], '每对音都换了弦，音高有变吗？'],
+  [[0, 1, 2], '三个 G，每次都升高一个八度。'],
+  [[0, 1, 2, 3], '脚踩两拍，第二拍多拨一次。'],
+  [[2, 3, 4, 5], '数「2 和 3 和」，第三拍的正拍别再拨。'],
+  [[0, 1, 2, 3], '从 C 到 E♭，再从 C 到 E。差一品，听感变了吗？'],
+  [[2, 5], '两指一起挪两品，五度的距离保持不变。'],
+  [[2, 6, 3, 7], '先听 F♯ 降到 F，再听 D 变成 Dm。'],
+  [[1, 3, 5], '上方仍是 C 和弦，留意最低音 C、E、G。'],
+  [[0, 3, 4, 7], '只听 I、IV、V、I，哪个最像落点？'],
+  [[0, 1, 5, 6], 'B 上行到 C，F 下行到 E。再听 G7 到 C。'],
+  [[2, 3, 6, 7], 'E 到 F，B 到 C，各走一品。'],
+  [[0, 1, 4, 5], '先听 E 到 C，再听 B 到 G，都是 3 到 1。'],
+  [[0, 1, 2, 0], '只用 A、C、D 三个音，最后回到 A。'],
+  [[0, 1, 2, 3, 4, 5, 6, 7], '同样的 G、E、D，先停在 C，再停在 A。'],
+  [[0, 1, 2, 3, 4, 5, 6, 7], '先用手拍出四拍，只在拨弦时开口数。'],
+  [[1, 2, 3, 4], 'D 重复一次，跳到 F，再往回走一品。'],
+  [[0, 3, 4, 7], '先听最低音 A 和 D 各自怎么带出和弦。'],
+  [[0, 4, 0, 4], '在每小节开头，同时听低音和上方旋律。'],
+  [[2, 3, 6, 7], '比较两句的最后一个音，哪一句像在回答？'],
+  [[0, 4, 6], '先听 Am 的 C，再听 Dm 的 D 和 F。'],
+  [[2, 6], '只听尾音 E 和 A，再拿起吉他加上揉弦。'],
+  [[0, 2, 4, 6], '每次换和弦时，单独听低音和旋律落点。'],
+]
+
 function Demo({ index }: { index: number }) {
   const { steps, bpm, caption } = lessons[index].demo
   const t = useTransport()
@@ -106,7 +135,9 @@ function Demo({ index }: { index: number }) {
   const [loop, setLoop] = useSaved('lesson.' + index + '.loop', false)
   const [focus, setFocus] = useState(-1)
   const [pressed, setPressed] = useState<Spot>()
-  const active = t.playing ? t.pos : focus
+  const [excerpt, isolate] = useState(false)
+  const [sequence, cue] = contrasts[index]
+  const active = t.playing ? (excerpt ? sequence[t.pos] : t.pos) : focus
   // Lesson tempos count slots. The metronome marking in TAB counts quarter notes.
   const division = index === 4 || index === 5 || index === 16 ? 2 : index === 23 ? 0.5 : 1
   const fingerings = steps.map((group) => group.map(([s, f]) => ({ s: s - 1, f })))
@@ -124,6 +155,7 @@ function Demo({ index }: { index: number }) {
   function play(rate: number, repeat: boolean) {
     setPressed(undefined)
     setFocus(-1)
+    isolate(false)
     t.start(steps.length, 60 / bpm / rate, (i, at) => pick(i, at, rate), repeat)
   }
   return (
@@ -133,7 +165,13 @@ function Demo({ index }: { index: number }) {
           <Headphones size={20} color="var(--lime)" />
           听一听，跟着弹
         </h2>
-        <button className="text-link" onClick={() => setBlind(!blind)}>
+        <button
+          className="text-link"
+          onClick={() => {
+            if (t.playing && excerpt) t.stop()
+            setBlind(!blind)
+          }}
+        >
           {blind ? <Eye size={16} /> : <EyeOff size={16} />}
           {blind ? '显示谱面' : '隐藏谱面'}
         </button>
@@ -164,7 +202,7 @@ function Demo({ index }: { index: number }) {
               steps={steps}
               active={active}
               division={division}
-              bpm={bpm / division}
+              bpm={+((bpm * speed) / division).toFixed(2)}
               beats={index === 7 ? 3 : 4}
               onSelect={(i) => {
                 t.stop()
@@ -185,16 +223,34 @@ function Demo({ index }: { index: number }) {
                 .join('   ·   ') || (index === 5 && active === 4 ? '保持上一拍的和弦' : '本格不拨弦')
             : '点谱面试听并对照指位，或直接拨动上方琴弦'}
       </div>
+      {!blind && (
+        <div className="lesson-listen">
+          <button
+            className="text-link"
+            onClick={() => {
+              if (t.playing && excerpt) return t.stop()
+              setPressed(undefined)
+              setFocus(-1)
+              isolate(true)
+              t.start(sequence.length, 60 / bpm / speed, (i, at) => pick(sequence[i], at, speed))
+            }}
+          >
+            <PlayIcon size={12} active={t.playing && excerpt} />
+            {t.playing && excerpt ? '停止' : '听重点'}
+          </button>
+          <span>{cue}</span>
+        </div>
+      )}
       <div className="row demo-actions">
-        <button className="primary" onClick={() => (t.playing ? t.stop() : play(speed, loop))}>
-          <PlayIcon active={t.playing} />
-          {t.playing ? '停止示范' : '播放示范'}
+        <button className="primary" onClick={() => (t.playing && !excerpt ? t.stop() : play(speed, loop))}>
+          <PlayIcon active={t.playing && !excerpt} />
+          {t.playing && !excerpt ? '停止示范' : '播放示范'}
         </button>
         <button
           className={'outline' + (loop ? ' active' : '')}
           aria-pressed={loop}
           onClick={() => {
-            if (t.playing) play(speed, !loop)
+            if (t.playing && !excerpt) play(speed, !loop)
             setLoop(!loop)
           }}
         >
@@ -208,7 +264,10 @@ function Demo({ index }: { index: number }) {
               key={v}
               onClick={() => {
                 if (v === speed) return
-                if (t.playing) play(v, loop)
+                if (t.playing) {
+                  if (excerpt) t.stop()
+                  else play(v, loop)
+                }
                 setSpeed(v)
               }}
             >

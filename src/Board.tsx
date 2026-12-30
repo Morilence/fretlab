@@ -25,6 +25,7 @@ import {
   useTransport,
 } from './music'
 import { Modal, PlayIcon, Select } from './ui'
+import { NoteLens, Term } from './Theory'
 import './board.css'
 
 const Guitar3D = lazy(() => import('./Guitar3D'))
@@ -261,6 +262,14 @@ export default function Lab({ lesson, challengeOpen = false }: { lesson?: number
   const current = t.playing ? spots[t.pos] : note
   const midi = current ? strings[current.s] + current.f : 0
   const distance = (midi - root + 12) % 12
+  const sameNote =
+    current &&
+    strings
+      .flatMap((base, s) => {
+        const f = midi - base
+        return s !== current.s && f >= 0 && f <= frets ? [{ s, f }] : []
+      })
+      .sort((a, b) => Math.abs(a.f - current.f) - Math.abs(b.f - current.f))[0]
   const named =
     mode !== 13 && scales[mode].steps.includes(distance) ? spell(root, distance) : names[midi % 12]
   function reset() {
@@ -367,7 +376,7 @@ export default function Lab({ lesson, challengeOpen = false }: { lesson?: number
               root={root}
               mode={mode}
               numbered={numbered}
-              active={t.playing ? (chord ? spots : [spots[t.pos]]) : undefined}
+              active={t.playing ? (chord ? spots : [spots[t.pos]]) : note ? [note] : undefined}
               onPick={(p) => {
                 if (t.playing) t.stop()
                 setNote(p)
@@ -393,6 +402,28 @@ export default function Lab({ lesson, challengeOpen = false }: { lesson?: number
                 {t.playing ? '停止播放' : chord ? '播放和弦' : '播放音阶'}
               </button>
             </div>
+            <div className="lab-compare">
+              <NoteLens root={root} mode={mode} midi={note && strings[note.s] + note.f} onOpen={t.stop} />
+              {sameNote && note && !t.playing ? (
+                <button
+                  className="text-link"
+                  onClick={() => {
+                    t.stop()
+                    audio.note(midi, undefined, 1.3, 0.86, sameNote.s + 1)
+                    setNote(sameNote)
+                  }}
+                >
+                  <Volume2 size={16} />在 {sameNote.s + 1} 弦 {sameNote.f} 品听同一个音
+                </button>
+              ) : (
+                <span>
+                  {numbered
+                    ? '对照音名和级数，绿色的 ' + names[root] + ' 是 1。'
+                    : '点下方的音，对照它在指板上的位置。'}
+                </span>
+              )}
+              <Term topic="degree" label="怎么读级数" root={root} onOpen={t.stop} />
+            </div>
             {chord && (
               <a
                 className="chord-link text-link"
@@ -407,24 +438,23 @@ export default function Lab({ lesson, challengeOpen = false }: { lesson?: number
                 查看 {names[root]} {scales[mode].name}的指法与按弦手型 →
               </a>
             )}
-            {expanded && (
-              <div className="theory-strip">
-                {scales[mode].steps.map((step) => (
-                  <button
-                    key={step}
-                    onClick={() => {
-                      if (t.playing) t.stop()
-                      const s = strings.findIndex((base) => first + step >= base)
-                      setNote({ s, f: first + step - strings[s] })
-                      audio.note(first + step, undefined, 2, 0.86, s + 1)
-                    }}
-                  >
-                    <strong>{mode === 13 ? names[(root + step) % 12] : spell(root, step)}</strong>{' '}
-                    {degrees[step]}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="theory-strip">
+              {scales[mode].steps.map((step) => (
+                <button
+                  aria-pressed={!!current && distance === step}
+                  key={step}
+                  onClick={() => {
+                    if (t.playing) t.stop()
+                    const s = strings.findIndex((base) => first + step >= base)
+                    setNote({ s, f: first + step - strings[s] })
+                    audio.note(first + step, undefined, 2, 0.86, s + 1)
+                  }}
+                >
+                  <strong>{mode === 13 ? names[(root + step) % 12] : spell(root, step)}</strong>{' '}
+                  {degrees[step]}
+                </button>
+              ))}
+            </div>
           </>
         )}
       </div>
@@ -510,10 +540,23 @@ function Hunt() {
       setTarget(newTarget(frets, target))
     } else {
       chain(0)
+      const distance = target.f - f
+      const actual = strings[s] + f
       say(
         s !== target.s
-          ? '先看亮起的第 ' + (target.s + 1) + ' 弦。'
-          : '这是 ' + names[(strings[s] + f) % 12] + '，再往' + (f < target.f ? '右' : '左') + '找。'
+          ? (actual === strings[target.s] + target.f ? '音高正确，换到指定的' : '先找亮起的') +
+              '第 ' +
+              (target.s + 1) +
+              ' 弦。'
+          : '这是 ' +
+              pitch(actual) +
+              '，比目标' +
+              (distance > 0 ? '低' : '高') +
+              ' ' +
+              Math.abs(distance) +
+              ' 个半音。往' +
+              (distance > 0 ? '右' : '左') +
+              '移同样多的品数。'
       )
     }
   }
@@ -564,7 +607,15 @@ function Hunt() {
               onClick={() => {
                 reveal(true)
                 audio.note(strings[target.s] + target.f)
-                say('看亮点，在第 ' + target.f + ' 品。')
+                say(
+                  '从空弦 ' +
+                    names[strings[target.s] % 12] +
+                    ' 起，向右走 ' +
+                    target.f +
+                    ' 品到 ' +
+                    names[(strings[target.s] + target.f) % 12] +
+                    '。'
+                )
               }}
             >
               <Lightbulb size={15} />
