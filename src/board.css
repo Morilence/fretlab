@@ -216,14 +216,29 @@
 .cell:focus-visible {
   outline-offset: -3px;
 }
+/* Some system fonts give a flat a full em, crowding adjacent high frets. */
+.accidental {
+  display: inline-flex;
+  justify-content: center;
+  width: 0.56em;
+  flex: none;
+  font-style: normal;
+}
+.cell b,
+.g3-spot span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  padding-inline: 0.34em;
+  white-space: nowrap;
+  border-radius: var(--radius-pill);
+}
 .cell b {
-  display: grid;
-  place-items: center;
   background: #505258;
   color: white;
-  border-radius: 50%;
   height: var(--mark);
-  width: var(--mark);
+  min-width: var(--mark);
   font-size: var(--text-base);
   font-weight: 650;
   line-height: 1;

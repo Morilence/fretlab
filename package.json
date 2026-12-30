@@ -9,7 +9,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource-variable/outfit": "^5.2.6",
     "@spotify/basic-pitch": "^1.0.1",
     "@tensorflow/tfjs": "^3.21.0",
     "@tensorflow/tfjs-backend-wasm": "^3.21.0",

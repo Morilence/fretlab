@@ -38,7 +38,7 @@ export default function TabScore({
     let alive = true
     import('vexflow/bravura')
       .then(async (library) => {
-        library.VexFlow.setTextFonts('Outfit Variable', 'Arial')
+        library.VexFlow.setTextFonts(getComputedStyle(document.documentElement).fontFamily)
         await document.fonts.ready
         if (alive) setVex(library)
       })

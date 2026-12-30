@@ -24,7 +24,7 @@ import {
   useSaved,
   useTransport,
 } from './music'
-import { Modal, PlayIcon, Select } from './ui'
+import { fretLabel, Modal, PlayIcon, Select } from './ui'
 import { NoteLens, Term } from './Theory'
 import './board.css'
 
@@ -178,7 +178,7 @@ function FlatBoard({
                     }}
                   >
                     {f === 0 && <small>{s + 1}</small>}
-                    <b>{hidden ? (selected ? names[midi % 12] : f === 0 ? names[base % 12] : '') : text}</b>
+                    <b>{fretLabel(hidden ? (selected || f === 0 ? names[midi % 12] : '') : text)}</b>
                   </button>
                 )
               })}

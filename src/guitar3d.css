@@ -30,6 +30,7 @@
 }
 .g3-view button.g3-spot {
   position: absolute;
+  height: var(--g3-spacing);
   transform: translate(-50%, -50%);
   margin: 0;
   padding: 0;
@@ -46,18 +47,15 @@
   -webkit-tap-highlight-color: transparent;
 }
 .g3-spot span {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  font-family: 'Outfit Variable', 'Microsoft YaHei UI', sans-serif;
+  --g3-dot: min(var(--g3-diameter), var(--g3-spacing) - 1px);
+  flex: none;
   font-weight: 650;
   letter-spacing: -0.035em;
   color: #181425;
   font-size: var(--g3-font);
   line-height: 1;
-  width: var(--g3-dot);
+  min-width: var(--g3-dot);
   height: var(--g3-dot);
-  border-radius: 50%;
   opacity: 0;
   scale: 0.7;
   background: #d1bfff;
@@ -89,15 +87,35 @@
 .g3-spot[data-struck] span {
   background: #d1ff5b;
   color: #101407;
-  border: 1px solid #f1ffb8;
   box-shadow:
+    inset 0 0 0 1px #f1ffb8,
     inset 1px 1px 3px #ffffd0,
     0 0 12px #ccff31,
     0 0 30px #aff812cc;
-  scale: 1.1;
 }
-.g3-spot span:not(:empty) {
+.g3-caption {
+  display: none;
+  position: absolute;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: #151518;
+  box-shadow: 0 2px 10px #0007;
+  font-size: var(--text-base);
+  color: var(--lime);
   white-space: nowrap;
+  pointer-events: none;
+}
+.g3-caption small {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text);
+}
+.g3-spot:is(:hover, :focus-visible) .g3-caption,
+.g3-view:not(:has(.g3-spot:is(:hover, :focus-visible))) .g3-caption[data-current] {
+  display: flex;
 }
 .g3-view .g3-scale {
   position: absolute;
@@ -126,7 +144,9 @@
 @media (hover: hover) and (pointer: fine) {
   .g3-spot:hover span {
     opacity: 1;
-    scale: 1.11;
+    scale: 1;
+    outline: 1px solid #fff;
+    outline-offset: -1px;
   }
   .g3-spot:hover:not(.g3-mark, .g3-live, [data-struck]) span {
     background: #efeeef;

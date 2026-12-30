@@ -269,7 +269,7 @@ export function instrument(count: number, invalidate: () => void) {
   ctx.clearRect(37, 57, 10, 42)
   ctx.clearRect(57, 53, 9, 30)
   ctx.restore()
-  ctx.font = 'italic 900 105px "Outfit Variable", Arial, sans-serif'
+  ctx.font = 'italic 900 105px ' + getComputedStyle(document.documentElement).fontFamily
   ctx.fillText('FretLab', 136, 102, 370)
   const label = new T.CanvasTexture(stamp)
   label.colorSpace = T.SRGBColorSpace

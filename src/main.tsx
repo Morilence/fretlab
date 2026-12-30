@@ -21,7 +21,6 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import '@fontsource-variable/outfit'
 import './tokens.css'
 import './style.css'
 import { audio } from './audio'

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import * as T from 'three'
 import { names, strings } from './music'
+import { fretLabel } from './ui'
 import { fretX, instrument, nut, stringY, wireZ } from './guitarModel'
 import './guitar3d.css'
 
@@ -129,7 +130,17 @@ export default function Guitar3D({
                   if (!e.detail) play(index)
                 }}
               >
-                <span>{label}</span>
+                <span>{!overview && fretLabel(label)}</span>
+                {overview && (
+                  <strong
+                    className="g3-caption"
+                    data-current={live && active.length === 1 ? '' : undefined}
+                    style={{ bottom: `calc(${(s + 1) * 100}% + var(--space-3))` }}
+                  >
+                    {label}
+                    <small>{s + 1} 弦 · {f ? f + ' 品' : '空弦'}</small>
+                  </strong>
+                )}
               </button>
             )
           })
@@ -260,12 +271,13 @@ function mountGuitar(
         (((fretX(count, count) - fretX(count - 1, count)) * width) / w) * 0.78
       )
     )
-    host.style.setProperty('--g3-dot', dial + 'px')
+    host.style.setProperty('--g3-diameter', dial + 'px')
     host.style.setProperty('--g3-font', Math.min(16, 0.68 * dial) + 'px')
     host.style.setProperty('--g3-fret', Math.max(11, Math.min(14, (width / w) * 17)) + 'px')
     for (let f = 0; f <= count; f++) {
       const x = xAt(f)
       const hitWidth = ((f === 0 ? 60 : fretX(f, count) - fretX(f - 1, count)) * width) / w
+      const spacing = ((stringY(x, 2) * 2 * height) / h) * Math.cos(joint.rotation.x)
       for (let s = 0; s < 6; s++) {
         const z = wireZ(s) + (x - nut) * 0.005
         projected.set(x, stringY(x, s), z).applyMatrix4(model.group.matrixWorld).project(camera)
@@ -273,7 +285,7 @@ function mountGuitar(
         b.style.left = (1 + projected.x) * 0.5 * width + 'px'
         b.style.top = (1 - projected.y) * 0.5 * height + 'px'
         b.style.width = hitWidth + 'px'
-        b.style.height = ((stringY(x, 2) * 2 * height) / h) * Math.cos(joint.rotation.x) + 'px'
+        b.style.setProperty('--g3-spacing', spacing + 'px')
       }
       projected.set(x, -151, 0).applyMatrix4(model.group.matrixWorld).project(camera)
       const label = labels[f]

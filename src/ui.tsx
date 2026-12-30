@@ -2,6 +2,12 @@ import { type ReactNode, useEffect, useRef } from 'react'
 import { ChevronDown, Play, Square, X } from 'lucide-react'
 import stickers from './stickers.webp'
 
+export function fretLabel(label: string) {
+  return Array.from(label, (char, i) =>
+    char === '♭' || char === '♯' ? <i className="accidental" key={i}>{char}</i> : char
+  )
+}
+
 export function PlayIcon({ active, size = 15 }: { active: boolean; size?: number }) {
   return active ? <Square size={size} fill="currentColor" /> : <Play size={size} fill="currentColor" />
 }

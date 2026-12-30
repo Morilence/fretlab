@@ -233,9 +233,7 @@
   border-color: #c1f86a66;
 }
 .tr-studio .tr-action small {
-  font:
-    500 var(--text-xs)/1 'Outfit Variable',
-    sans-serif;
+  font: 500 var(--text-xs)/1 var(--font-family);
   color: var(--muted);
 }
 .tr-studio .tr-hint {
@@ -294,7 +292,6 @@
 }
 .tr-track time {
   white-space: nowrap;
-  font-family: 'Outfit Variable', sans-serif;
 }
 .tr-track time span {
   color: var(--muted);
@@ -346,7 +343,7 @@
   background: var(--lime);
   padding: var(--space-1) 6px;
   color: #111214;
-  font: bold var(--text-xs)/1 sans-serif;
+  font: bold var(--text-xs)/1 var(--font-family);
 }
 .tr-mark i:first-child {
   left: -1px;
@@ -524,9 +521,7 @@
   flex: 1;
   display: grid;
   grid-template-columns: 37px repeat(8, minmax(0, 1fr));
-  font:
-    500 var(--text-sm)/1 'Outfit Variable',
-    sans-serif;
+  font: 500 var(--text-sm)/1 var(--font-family);
   color: var(--muted);
   text-align: center;
 }
@@ -648,9 +643,7 @@
   min-height: var(--control);
   border: 1px solid #34363b;
   background: var(--tr-surface);
-  font:
-    600 var(--text-base)/1 'Outfit Variable',
-    sans-serif;
+  font: 600 var(--text-base)/1 var(--font-family);
   border-radius: var(--radius-md);
 }
 .tr-keys button[aria-pressed='true'],

@@ -61,4 +61,4 @@ npm run dev
 - `src/music.ts` 管理音名、音阶和演奏时钟，`src/audio.ts` 合成乐器。
 - `src/lessons.js`、`src/Courses.tsx` 提供课程与六线谱示范。
 - `src/Board.tsx`、`src/Ear.tsx`、`src/Transcribe.tsx`、`src/Jam.tsx`、`src/Tools.tsx` 分别实现各练习模块。
-- Three.js 渲染指板，VexFlow 绘制六线谱，fft.js 处理分轨，Spotify Basic Pitch 和 TensorFlow.js 负责转谱。字体使用本地打包的 Outfit Variable，图标使用 Lucide。素材见 [ART.md](./ART.md)，构建时输出依赖许可清单 `licenses.md`。
+- Three.js 渲染指板，VexFlow 绘制六线谱，fft.js 处理分轨，Spotify Basic Pitch 和 TensorFlow.js 负责转谱。界面使用 `--font-family` 指定的系统字体，乐谱符号使用 Bravura，图标使用 Lucide。素材见 [ART.md](./ART.md)，构建时输出依赖许可清单 `licenses.md`。
