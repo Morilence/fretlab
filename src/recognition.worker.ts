@@ -37,10 +37,11 @@ class ClipPredictor extends BasicPitch {
 }
 
 async function prepare() {
-  const response = await fetch(weights)
-  if (!response.ok) throw new Error('Missing model')
   const [weightData, accelerated] = await Promise.all([
-    response.arrayBuffer(),
+    fetch(weights).then((response) => {
+      if (!response.ok) throw new Error('Missing model')
+      return response.arrayBuffer()
+    }),
     setBackend('wasm').catch(() => false),
   ])
   if (!accelerated) await setBackend('cpu')

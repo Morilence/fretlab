@@ -406,6 +406,7 @@ function Session({
   const [shortcut, setShortcut] = useState<HTMLDivElement | null>(null)
   const [initial] = useState(() => readDraft(key, exercise))
   const [draft, setDraft] = useState<Draft>(initial)
+  const [detected, setDetected] = useState<Reading | null>(null)
   const [reading, setReading] = useState<(Reading & { bpm: number; prior: HarmonyPreferences }) | null>(null)
   const [reviewPos, setReviewPos] = useState(0)
   const [sourceOpen, showSource] = useState(
@@ -489,6 +490,14 @@ function Session({
   )
   const positions = score.flat().map(([s, f]) => ({ s: s - 1, f }))
   const frets = record ? 24 : Math.max(12, ...positions.map((p) => p.f))
+
+  // Keep the hand-written score in view if recognition finishes while the learner is editing.
+  useEffect(() => {
+    if (detected && sourceOpen) {
+      review(detected)
+      setDetected(null)
+    }
+  }, [detected, sourceOpen])
 
   useEffect(() => {
     try {
@@ -694,14 +703,15 @@ function Session({
         <div className="tr-group">
           <div className="tr-speed tr-tabs">
             <button
+              className={detected ? 'tr-ready' : undefined}
               aria-pressed={sourceOpen}
               onClick={() => {
                 stopAll()
                 showSource(true)
               }}
             >
-              <AudioLines size={16} />
-              {practicing ? '原音' : '音频与识别'}
+              {detected ? <ScanLine size={16} /> : <AudioLines size={16} />}
+              {detected ? '查看识别结果' : practicing ? '原音' : '音频与识别'}
             </button>
             {reviewing ? (
               <button aria-pressed={!sourceOpen} onClick={() => showSource(false)}>
@@ -764,7 +774,7 @@ function Session({
         course={course}
         switchMode={switchMode}
         shortcut={shortcut}
-        onRead={review}
+        onRead={setDetected}
         reviewing={reviewing}
       />
       {discard && (

@@ -722,7 +722,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
           <div className="jam-response">
             {target && focus && played ? (
               <>
-                <b>{onTarget ? '找到目标了！' : played.name + ' · ' + played.role}</b>
+                <b>{onTarget ? `指位正确 · 目标第 ${target.beat} 拍` : played.name + ' · ' + played.role}</b>
                 {onTarget
                   ? target.hint
                   : target.name === played.name
@@ -1057,7 +1057,7 @@ function lessonPlan(lesson: number, root: number, second: boolean) {
         rounds: [`${third} → ${fourth}`, `${fifth} → ${sixth}`],
         targets: second
           ? [
-              spot(2, 5, 4, `${fifth} 是 ${tonic}m 的五音，下一拍升半音。`),
+              spot(2, 5, 4, `${fifth} 是 ${tonic}m 的五音，换到 ${fourth}m 时升半音到 ${sixth}。`),
               spot(2, 6, 1, `${sixth} 不在小调五声音阶里，却是 ${fourth}m 的三音。`),
             ]
           : [

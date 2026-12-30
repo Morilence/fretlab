@@ -217,7 +217,11 @@ export default function AnalyzeAudio({
         '　' +
         elapsed +
         ' 秒' +
-        (elapsed >= 5 ? ' · 首次分析可能较久，可取消后截取 2–5 秒试听。' : '')
+        (elapsed < 5
+          ? ''
+          : progress === 0
+            ? ' · 首次加载需要联网。可先切到「写谱」，识别完成后点「查看识别结果」。'
+            : ' · 可先切到「写谱」，识别会在后台继续。')
       )
     }
     if (samples === undefined) return '自动分析支持可解码的音频，最长 20 分钟、最大 60 MB。'

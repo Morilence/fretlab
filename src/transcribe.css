@@ -38,6 +38,9 @@ main.wrap:has(.tr-studio) {
   background: #42463a;
   color: var(--tr-lime);
 }
+.tr-tabs .tr-ready {
+  color: var(--purple);
+}
 .tr-intro .tr-action[aria-pressed='true'] svg {
   transform: rotate(90deg);
 }
