@@ -249,22 +249,13 @@
   gap: 6px;
 }
 .transport .pulse {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 1px var(--space-1);
-  font-size: var(--text-xs);
+  display: flex;
+  align-items: center;
   color: #bbb;
-}
-.pulse svg {
-  grid-row: 1/3;
-}
-.transport .pulse > span:last-child {
-  font-size: 11px;
-  line-height: 1;
 }
 .beats {
   gap: var(--space-1);
-  align-self: end;
+  align-items: end;
 }
 .beats i {
   height: 10px;

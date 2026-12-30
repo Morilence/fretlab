@@ -134,9 +134,7 @@
 }
 .tl-tip {
   border-top: 1px solid var(--line);
-  margin-top: auto;
 }
-div.tl-tip,
 .tl-tip summary {
   padding: var(--space-4) 0 0;
 }
@@ -164,7 +162,6 @@ div.tl-tip,
 .tl-tip[open] summary {
   padding-bottom: var(--space-2);
 }
-.tl-tip h3,
 .tl-guide h3 {
   color: var(--purple);
 }
@@ -433,6 +430,7 @@ div.tl-tip,
 }
 .tl-reading {
   margin-top: var(--space-7);
+  min-height: var(--control);
   font-size: var(--text-md);
   font-weight: 600;
   justify-content: center;
@@ -516,8 +514,7 @@ div.tl-tip,
   line-height: 1.6;
   color: #cccdd3;
 }
-.tl-study button.tl-audition,
-.tl-tip button.tl-audition {
+.tl-study button.tl-audition {
   margin: 0;
 }
 .tl-fingering {

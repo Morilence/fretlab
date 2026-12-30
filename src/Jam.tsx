@@ -152,7 +152,6 @@ export default function Jam({ lesson }: { lesson?: number }) {
   const [captured, setCaptured] = useState(false)
   const [mixOpen, setMixOpen] = useState(false)
   const [theoryOpen, setTheoryOpen] = useState(false)
-  const [preparing, setPreparing] = useState(false)
   const [display, setDisplay] = useState<'音名' | '级数' | '跟随和弦'>('音名')
   const [targetsOnly, setTargetsOnly] = useState(true)
   const [second, setSecond] = useState(false)
@@ -204,6 +203,8 @@ export default function Jam({ lesson }: { lesson?: number }) {
   const next = chords[(bar + 1) % 4]
   const scale = scales[g.scale]
   const plan = preset === 0 && lesson !== undefined ? lessonPlan(lesson, root, second) : undefined
+  const takeTitle =
+    (preset === 0 && lesson !== undefined ? `第${lesson + 1}课` : g.title) + ` · ${names[root]}${scale.name}`
   const goalIndex = plan ? bar % plan.targets.length : 0
   const target = plan?.targets[goalIndex]
   const upcoming = plan?.targets[(bar + 1) % plan.targets.length]
@@ -251,7 +252,6 @@ export default function Jam({ lesson }: { lesson?: number }) {
   }
   function run(mode: Pass) {
     const capture = mode === 'record'
-    setPreparing(false)
     setPass(mode)
     setCaptured(false)
     releaseNote()
@@ -518,11 +518,11 @@ export default function Jam({ lesson }: { lesson?: number }) {
             {chords.map((c, i) => (
               <button
                 key={i}
-                title={`${t.playing ? '停止伴奏并' : ''}试听 ${c.label} · ${c.degree} 级 · ${c.tones.join(' · ')}`}
+                title={`${t.playing ? '停止播放后可单听' : '单听'} ${c.label} · ${c.degree} 级 · ${c.tones.join(' · ')}`}
                 aria-current={bar % 4 === i && !countIn ? 'step' : undefined}
                 aria-label={`第 ${i + (bar >= 4 ? 5 : 1)} 小节 · ${c.label} · ${c.degree} 级 · ${c.tones.join(' ')}`}
                 className={bar % 4 === i && !countIn ? 'playing-chord' : ''}
-                disabled={record}
+                disabled={t.playing}
                 onClick={() => selectChord(i)}
               >
                 <strong>{c.label}</strong>
@@ -636,49 +636,39 @@ export default function Jam({ lesson }: { lesson?: number }) {
                 </button>
               )}
               {!record && !replay && (
-                <button
-                  className="outline jam-record"
-                  aria-expanded={preparing}
-                  onClick={() => setPreparing(!preparing)}
-                >
-                  <Circle color="#ff805f" fill="#ff805f" size={12} />
-                  {take.length ? '重新录制' : '录一轮'}
-                  <ChevronDown size={16} />
-                </button>
+                <div className="jam-capture">
+                  <Select
+                    label="录制长度"
+                    options={[4, 8].map(
+                      (size) =>
+                        size +
+                        ' 小节' +
+                        (size !== bars && solos[`${track}-${root}-${size}`]?.take.length ? ' · 已录' : '')
+                    )}
+                    value={bars === 4 ? 0 : 1}
+                    onChange={(n) => {
+                      if (!t.playing) reset()
+                      setBars(n ? 8 : 4)
+                    }}
+                  />
+                  <button
+                    className="outline jam-record"
+                    title="预备四拍后，录下你在屏幕指板上点弹的音。录满自动回放。"
+                    onClick={() => {
+                      if (take.length) {
+                        stop()
+                        setConfirm('redo')
+                      } else run('record')
+                    }}
+                  >
+                    <Circle color="#ff805f" fill="#ff805f" size={12} />
+                    {take.length ? '重录指板' : '录指板'}
+                  </button>
+                </div>
               )}
             </div>
           </div>
-          {preparing && (
-            <div className="row jam-prepare">
-              <span>预备四拍后录下点按的音符，录满自动回放。</span>
-              <Select
-                label="录制长度"
-                options={[4, 8].map(
-                  (size) =>
-                    size +
-                    ' 小节' +
-                    (size !== bars && solos[`${track}-${root}-${size}`]?.take.length ? ' · 已录' : '')
-                )}
-                value={bars === 4 ? 0 : 1}
-                onChange={(n) => {
-                  reset()
-                  setBars(n ? 8 : 4)
-                }}
-              />
-              <button
-                className="outline jam-record"
-                onClick={() => {
-                  if (take.length) {
-                    stop()
-                    setConfirm('redo')
-                  } else run('record')
-                }}
-              >
-                开始录制
-              </button>
-            </div>
-          )}
-          {(record || take.length > 0) && (
+          {(record || replay || (empty && take.length > 0)) && (
             <div className={'jam-timeline' + (record ? ' recording' : '')}>
               <div className="jam-status">
                 <strong role="status">
@@ -696,22 +686,16 @@ export default function Jam({ lesson }: { lesson?: number }) {
                       <Repeat2 size={15} />
                       {dub ? '循环回放' : '独奏已静音'}
                     </>
-                  ) : t.playing ? (
-                    '仅播放伴奏'
-                  ) : empty ? (
-                    '本轮未录入音符'
                   ) : (
-                    '独奏已保存 · ' + take.length + ' 音'
+                    '本轮未录入音符'
                   )}
                 </strong>
                 <span>
                   {countIn
-                    ? '倒数结束后开始'
+                    ? '倒数结束后点弹指板'
                     : t.playing
                       ? `第 ${bar + 1} / ${bars} 小节 · 第 ${(atBeat % 4) + 1} 拍`
-                      : empty
-                        ? '已保留上一版独奏'
-                        : '下方可看谱'}
+                      : '已保留上一版独奏'}
                 </span>
               </div>
               <div className="jam-measures">
@@ -875,14 +859,14 @@ export default function Jam({ lesson }: { lesson?: number }) {
                         key={i}
                         className={i === played?.tone ? 'selected' : ''}
                         data-target={goal ? '' : undefined}
-                        title={`${name} · ${spot.s + 1} 弦 ${spot.f} 品`}
+                        title={record ? '只试听，录制请点指板' : `${name} · ${spot.s + 1} 弦 ${spot.f} 品`}
                         onClick={() => {
                           touchPractice()
                           if (!t.playing) {
                             audio.stop()
                             strum(chord.notes, undefined, 1.2, 0.35, 0.026, 'acoustic')
                           }
-                          captureNote(spot)
+                          if (!record) captureNote(spot)
                           audio.note(strings[spot.s] + spot.f, undefined, 1.4, 0.86, spot.s + 1)
                         }}
                       >
@@ -959,6 +943,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
                 className="text-link"
                 onClick={() =>
                   exportSolo(
+                    takeTitle,
                     take,
                     bars,
                     bpm,
@@ -983,11 +968,11 @@ export default function Jam({ lesson }: { lesson?: number }) {
           </div>
           <div className="row spaced">
             <div className="row jam-bar-nav">
-              <span className="muted">跳到小节</span>
+              <span className="muted">{t.playing ? '停下看谱' : '跳到小节'}</span>
               {Array.from({ length: bars }, (_, i) => (
                 <button
                   key={i}
-                  aria-label={'查看第 ' + (i + 1) + ' 小节'}
+                  aria-label={(t.playing ? '停止播放并查看第 ' : '查看第 ') + (i + 1) + ' 小节'}
                   aria-current={bar === i}
                   className={take.some((n) => Math.floor(n.tick / 24) === i) ? 'filled' : ''}
                   onClick={() => {
@@ -1020,7 +1005,7 @@ export default function Jam({ lesson }: { lesson?: number }) {
           close={() => setConfirm(undefined)}
         >
           <p>
-            {g.title} · {names[root]} · {bars} 小节 · {take.length} 音<br />
+            {takeTitle} · {bars} 小节 · {take.length} 音<br />
             {confirm === 'delete'
               ? '只有这段独奏会被移除。移除后可以撤销。'
               : '预备四拍后开始。弹下第一个音才会替换原独奏，录完可在「我的独奏」撤销重录。'}
@@ -1121,8 +1106,12 @@ function landing(midi: number) {
   return spots.reduce((best, p) => (Math.abs(p.f - 6) < Math.abs(best.f - 6) ? p : best), spots[3])
 }
 
-function exportSolo(take: Take, bars: number, bpm: number, chords: string[]) {
-  const lines = ['FretLab · ' + bpm + ' BPM · 4/4 · 每拍 6 格 · 标准调弦', '']
+function exportSolo(title: string, take: Take, bars: number, bpm: number, chords: string[]) {
+  const lines = [
+    `FretLab · ${title} · ${bars} 小节 · ${bpm} BPM`,
+    '4/4 · 每拍 6 格 · 标准调弦 · ' + chords.join(' → '),
+    '',
+  ]
   for (let bar = 0; bar < bars; bar++) {
     lines.push('第 ' + (bar + 1) + ' 小节 · ' + chords[bar % 4])
     lines.push('   ' + [1, 2, 3, 4].map((n) => String(n).padEnd(18)).join(''))
@@ -1137,7 +1126,7 @@ function exportSolo(take: Take, bars: number, bpm: number, chords: string[]) {
   }
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }))
-  link.download = 'FretLab-solo-' + bpm + 'bpm.txt'
+  link.download = `FretLab-独奏-${title.replace(' · ', '-')}-${bars}小节-${bpm}bpm-${take.length}音.txt`
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }

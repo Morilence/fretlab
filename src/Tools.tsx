@@ -78,25 +78,21 @@ const subdivisions = [
   {
     label: '不细分',
     countIn: [],
-    title: '跟着数字下扫',
     tip: '速度调到 60，每拍向下扫一次空弦。连续八小节都能让扫弦声盖住节拍声，再加快 5 BPM。',
   },
   {
     label: '二等分',
     countIn: ['和'],
-    title: '一拍两声',
     tip: '跟着数「1 和 2 和」。数字下扫，「和」上扫。脚只踩数字，留意上下扫的间隔是否相同。',
   },
   {
     label: '三等分',
     countIn: ['哒', '哒'],
-    title: '一拍三连音',
     tip: '一拍里均匀弹出三个音，按 6、5、4 弦的顺序循环。脚踩第一声，别把最后两声挤在一起。',
   },
   {
     label: '四等分',
     countIn: ['哒', '和', '哒'],
-    title: '一拍四声',
     tip: '每拍四声，先跟着做下、上、下、上四次闷音扫弦，再让第一下扫响。保持右手摆动幅度一致。',
   },
 ]
@@ -388,10 +384,6 @@ function Metronome({ lesson }: { lesson?: number }) {
               </button>
             ))}
           </div>
-          <button className="tl-audition" onClick={compareMeters}>
-            {comparing ? <Square /> : <Volume2 />}
-            {comparing ? '停止示范' : '听重音对比'} · 3/4 → 6/8
-          </button>
         </div>
         <div>
           <h3>
@@ -420,13 +412,19 @@ function Metronome({ lesson }: { lesson?: number }) {
             ))}
           </div>
         </div>
-        <details className="tl-tip" key={comparing ? 'compare' : 'practice'} open>
+        <details
+          className="tl-tip"
+          open={!!preset}
+          onToggle={(e) => {
+            if (!e.currentTarget.open && comparing) stop()
+          }}
+        >
           <summary>
             {comparing
               ? '为什么速度数字变了？'
               : exercise
                 ? '本课练习 · ' + exercise.title
-                : '跟拍练习 · ' + (unit === 8 ? '试着踩两大拍' : subdivision.title)}
+                : '跟拍练习与重音对比'}
             <ChevronDown size={16} />
           </summary>
           <p>
@@ -436,6 +434,10 @@ function Metronome({ lesson }: { lesson?: number }) {
                 ? `数「一二三、四五六」，脚只踩一和四。现在每个数字响 ${division} 声，每次踩脚之间均匀弹 ${division * 3} 下。`
                 : (exercise ?? subdivision).tip}
           </p>
+          <button className="tl-audition" onClick={compareMeters}>
+            {comparing ? <Square /> : <Volume2 />}
+            {comparing ? '停止示范' : '听重音对比'} · 3/4 → 6/8
+          </button>
         </details>
       </section>
     </>
@@ -614,8 +616,12 @@ function Tuner() {
             </div>
           </div>
           <div className="tl-reading">
-            <span>{reading ? reading.toFixed(1) : '—'} Hz</span>
-            <span>{cents === null ? '—' : (cents > 0 ? '+' : '') + cents} 音分</span>
+            {reading !== null && cents !== null && (
+              <>
+                <span>{reading.toFixed(1)} Hz</span>
+                <span>{cents > 0 ? '+' : ''}{cents} 音分</span>
+              </>
+            )}
           </div>
         </div>
         <div className="tl-actions">
@@ -662,16 +668,26 @@ function Tuner() {
             单拨 {index + 1} 弦空弦，轻触其余弦消音。音差大时先核对弦号和八度，避免过度拧紧。
           </p>
         </div>
-        <div className="tl-tip">
-          <h3>
+        <details
+          className="tl-tip"
+          onToggle={(e) => {
+            if (!e.currentTarget.open && playing && offset) reference(offset)
+          }}
+        >
+          <summary>
             听辨偏差
+            <ChevronDown size={16} />
+          </summary>
+          <p>
+            先听偏离
             <Term
               topic="tuning"
               label="30 音分"
               detail={`同弦相邻两品相差一个半音，也就是 100 音分。先听偏了 30 音分的 ${pitch(target)}，再听标准音，看指针怎样回到 0。`}
               onOpen={stop}
             />
-          </h3>
+            的 {pitch(target)}，再听标准音。
+          </p>
           <div className="tl-choices">
             {[-30, 30].map((detune) => (
               <button key={detune} className="tl-audition" onClick={() => reference(detune)}>
@@ -680,7 +696,7 @@ function Tuner() {
               </button>
             ))}
           </div>
-        </div>
+        </details>
       </section>
     </>
   )

@@ -116,7 +116,7 @@ export async function analyzeAudio(
   progress: Progress
 ): Promise<Analysis> {
   if (!source.some((v) => Math.abs(v) > 0.0001))
-    throw new Error('这段没有明显的声音，请更换音轨或重设 A 和 B。')
+    throw new Error('这段没有明显的声音，请更换音轨或在波形上重新选段。')
   const notes: Detection[] = []
   const levels: number[] = []
   const stride = 25 * rate

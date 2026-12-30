@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, Headphones, Layers, ScanLine, Square } from 'lucide-react'
 import {
   analyzeAudio,
@@ -49,6 +49,8 @@ export function wavePath(samples: Float32Array | Int16Array, bars: number) {
 
 // Reuse a validated local model for subsequent songs in this tab.
 let localModel: File | undefined
+const separated = new WeakMap<File, Stems>()
+export type Audition = { name: Track; pcm?: Int16Array }
 
 export default function AnalyzeAudio({
   visible,
@@ -60,12 +62,11 @@ export default function AnalyzeAudio({
   onBusy,
   start,
   end,
-  solo,
-  loop,
-  position,
-  onTime,
-  beforeSolo,
-  rate,
+  file,
+  listening,
+  onTarget,
+  audition,
+  stopAudio,
   reviewing,
   onResult,
 }: {
@@ -75,15 +76,14 @@ export default function AnalyzeAudio({
   whole: boolean
   fallback: number
   practice: boolean
-  onBusy: (busy: boolean) => void
+  onBusy: (job: 'split' | 'notes' | null) => void
   start: number
   end: number
-  solo: RefObject<HTMLAudioElement | null>
-  loop: boolean
-  position: () => number
-  onTime: (time: number) => void
-  beforeSolo: () => void
-  rate: number
+  file: File
+  listening: Track | null
+  onTarget: (target: Audition) => void
+  audition: (target: Audition) => void
+  stopAudio: () => void
   reviewing: boolean
   onResult: (result: Analysis) => void
 }) {
@@ -94,9 +94,8 @@ export default function AnalyzeAudio({
   const [progress, setProgress] = useState<number | null>(null)
   const [splitting, setSplitting] = useState(false)
   const [queued, setQueued] = useState(false)
-  const [stems, setStems] = useState<Stems | null>(null)
+  const [stems, setStems] = useState<Stems>()
   const [selected, setSelected] = useState<Track | null>(null)
-  const [listening, setListening] = useState(false)
   const [error, setError] = useState('')
   const [showAll, setShowAll] = useState(false)
   const busy = progress !== null
@@ -113,17 +112,25 @@ export default function AnalyzeAudio({
   }, [stems, samples, from, to])
   const recommended = channels.find((c) => c.active && c.name !== 'drums')?.name ?? 'mix'
   const track = selected ?? recommended
+  useEffect(() => {
+    onTarget({ name: track, pcm: track === 'mix' ? undefined : stems?.[track] })
+  }, [track, stems, onTarget])
   const hidden = channels.filter((c) => !c.active).length
   useEffect(() => {
-    if (buffer && !practice && !reviewing && visible) {
+    const cached = separated.get(file)
+    if (buffer && cached) {
+      setStems(cached)
+      return
+    }
+    if (buffer && !stems && !practice && !reviewing && visible) {
       const timer = window.setTimeout(() => split(), 100)
       return () => window.clearTimeout(timer)
     }
-  }, [buffer])
+  }, [buffer, file])
   useEffect(
     () => () => {
       job.current?.abort()
-      onBusy(false)
+      onBusy(null)
     },
     [onBusy]
   )
@@ -136,18 +143,6 @@ export default function AnalyzeAudio({
     const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - started) / 1000)), 1000)
     return () => window.clearInterval(timer)
   }, [busy, splitting])
-  useEffect(() => {
-    const audio = solo.current
-    return () => {
-      if (audio) {
-        audio.pause()
-        URL.revokeObjectURL(audio.src)
-      }
-    }
-  }, [solo, from, to])
-  useEffect(() => {
-    if (solo.current) solo.current.playbackRate = rate
-  }, [rate, solo])
   useEffect(() => {
     if (!stems) return
     if (selected && channels.some((c) => c.name === selected && !c.active)) setShowAll(true)
@@ -164,7 +159,7 @@ export default function AnalyzeAudio({
     setProgress(null)
     setQueued(false)
     setSplitting(false)
-    onBusy(false)
+    onBusy(null)
   }
   function source(name: Track) {
     return name === 'mix'
@@ -186,22 +181,9 @@ export default function AnalyzeAudio({
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
   function listen(name: Track) {
-    const audio = solo.current
-    if (!audio) return
-    const point = position()
-    audio.pause()
-    onTime(point)
     setError('')
-    if (name === track && listening) return
-    beforeSolo()
     setSelected(name)
-    URL.revokeObjectURL(audio.src)
-    audio.src = waveUrl(name)
-    if (point > start && point < end - 0.1) audio.currentTime = point - start
-    audio.playbackRate = rate
-    audio.play().catch((err) => {
-      if (err.name !== 'AbortError') setError('此轨无法播放，请换一轨。')
-    })
+    audition({ name, pcm: name === 'mix' ? undefined : stems![name] })
   }
 
   function begin(isSplit: boolean) {
@@ -211,7 +193,7 @@ export default function AnalyzeAudio({
     setElapsed(0)
     setError('')
     setSplitting(isSplit)
-    onBusy(!isSplit || queued)
+    onBusy(isSplit ? 'split' : 'notes')
     return controller
   }
   function report(label: string, percent: number) {
@@ -228,6 +210,7 @@ export default function AnalyzeAudio({
     setPhase('启动本机分轨')
     try {
       const result = await separate(buffer, controller.signal, report, bundle)
+      separated.set(file, result)
       localModel = bundle
       setStems(result)
     } catch (e) {
@@ -241,14 +224,13 @@ export default function AnalyzeAudio({
         job.current = null
         setProgress(null)
         setSplitting(false)
-        onBusy(false)
+        onBusy(null)
       }
     }
   }
   async function transcribe(name: Track) {
     if (!samples || job.current) return
-    beforeSolo()
-    solo.current?.pause()
+    stopAudio()
     const controller = begin(false)
     setPhase('准备识别' + tracks[name])
     try {
@@ -269,31 +251,22 @@ export default function AnalyzeAudio({
         ' · ' +
         elapsed +
         ' 秒' +
-        (queued ? ' · 分轨后优先扒人声' : elapsed >= 6 ? ' · 可先切到写谱，离开扒谱页会取消。' : '')
+        (queued ? ' · 完成后' + (whole ? '扒整曲' : '扒选段') : '') +
+        (elapsed >= 6 ? ' · 可先写谱，离开扒谱页会取消' : '')
       )
     if (samples === undefined) return '自动分析支持可解码的音频，最长 20 分钟、最大 60 MB。'
     if (!samples) return '正在准备音频…'
-    if (reviewing) return '正在预览识别谱，写入或放弃后可重新识别。'
-    if (practice) return '先自己试着记谱，再用识别结果核对。'
+    if (reviewing) return '可切换试听。重新识别前请先保存或放弃预览。'
+    if (practice) return '先试着写谱，再核对答案。'
     if (!stems) return '可重新分轨，或直接识别单件乐器的录音。'
     if (track === 'drums') return '鼓轨用于听节奏和自动测速，不生成吉他品位。'
-    if (track === 'vocals') return '跟踪歌声的音高与停顿。点击音轨可切换试听，和声仍可能混入。'
+    if (track === 'vocals') return '点音轨切换试听。人声里可能包含和声。'
     if (track === 'bass') return '留意低音在哪一拍变化。低于吉他音域的音会升一个八度。'
     if (track === 'piano') return '钢琴轨容易混入其他乐器，先试听确认，再将音符转成吉他指法。'
     return '点击音轨试听，选择要转成六线谱的声部。分轨可能串音。'
   }
   return (
     <div className="tr-analyze">
-      <audio
-        ref={solo}
-        loop={loop}
-        onPlay={() => setListening(true)}
-        onPause={() => setListening(false)}
-        onTimeUpdate={(e) => {
-          if (!e.currentTarget.paused) onTime(start + e.currentTarget.currentTime)
-        }}
-        onEnded={() => onTime(end)}
-      />
       <div className="tr-head">
         <div>
           <strong>
@@ -337,10 +310,20 @@ export default function AnalyzeAudio({
               </button>
               {splitting && !queued && (
                 <button
+                  className="tr-reset"
+                  onClick={() => {
+                    cancel()
+                    transcribe('mix')
+                  }}
+                >
+                  直接扒原音
+                </button>
+              )}
+              {splitting && !queued && (
+                <button
                   className="tr-action tr-primary"
                   onClick={() => {
                     setQueued(true)
-                    onBusy(true)
                   }}
                 >
                   <ScanLine size={16} />
@@ -364,18 +347,16 @@ export default function AnalyzeAudio({
                       自动分轨
                     </button>
                   )}
-                  <button
-                    className="tr-action tr-primary"
-                    disabled={!samples || track === 'drums'}
-                    onClick={() => transcribe(track)}
-                  >
-                    <ScanLine size={16} />
-                    {practice
-                      ? '识别选段'
-                      : track === 'drums'
-                        ? '仅供试听'
-                        : (whole ? '整曲' : '选段') + '扒' + tracks[track]}
-                  </button>
+                  {track !== 'drums' && (
+                    <button
+                      className="tr-action tr-primary"
+                      disabled={!samples}
+                      onClick={() => transcribe(track)}
+                    >
+                      <ScanLine size={16} />
+                      {practice ? '识别选段' : (whole ? '整曲' : '选段') + '扒' + tracks[track]}
+                    </button>
+                  )}
                 </>
               )}
             </>
@@ -396,11 +377,7 @@ export default function AnalyzeAudio({
                   disabled={busy}
                   onClick={() => listen(name)}
                 >
-                  {track === name && listening ? (
-                    <Square size={13} fill="currentColor" />
-                  ) : (
-                    <Headphones size={14} />
-                  )}
+                  {listening === name ? <Square size={13} fill="currentColor" /> : <Headphones size={14} />}
                   {tracks[name]}
                   {!active ? ' · 弱' : ''}
                   <svg aria-hidden width="60" height="24" viewBox="0 0 128 80" preserveAspectRatio="none">
@@ -415,7 +392,7 @@ export default function AnalyzeAudio({
               disabled={busy}
               onClick={() => {
                 if (showAll && !channels.some((c) => c.name === track && c.active)) {
-                  solo.current?.pause()
+                  stopAudio()
                   setSelected(null)
                 }
                 setShowAll(!showAll)

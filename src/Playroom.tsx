@@ -157,13 +157,13 @@ export default function Playroom() {
             {detail ? (
               <button onClick={() => zoom(false)}><Box size={16} />回到整琴</button>
             ) : (
-              <span><Rotate3D size={17} />拖动琴身旋转 · 按住划过琴弦</span>
+              <span><Rotate3D size={17} />拖动琴身旋转 · 点击琴颈看指法</span>
             )}
           </div>
         )}
         <div className="note-result" aria-live="polite">
           {hit && <span key={hit.f * 6 + hit.s}>{pitch(strings[hit.s] + hit.f)}　{hit.s+1} 弦 · {hit.f ? hit.f + ' 品' : '空弦'}</span>}
-          {!hit && <em>按住拨片，划过琴弦</em>}
+          {!hit && (detail ? <small>点指板上的弦格试听</small> : <em>按住鼠标划过琴弦</em>)}
         </div>
       </div>
       <div className="chord-rack">
@@ -193,7 +193,6 @@ export default function Playroom() {
       </div>
       <div className="play-foot">
         <a href="#/courses/8">和弦里的三个音是怎么来的？ <ArrowRight size={15} /></a>
-        <a href="#/jam">去即兴伴奏 <ArrowRight size={15} /></a>
       </div>
     </section>
   )

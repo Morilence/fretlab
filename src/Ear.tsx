@@ -286,7 +286,7 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
               第 {game[3] + 1} 课 · {lessons[game[3]].title}
             </a>
           )}
-          <a href="#/tab" className="text-link">
+          <a href="#/tab?import=1" className="text-link">
             导入录音做听写
             <ArrowRight size={15} />
           </a>
@@ -480,20 +480,14 @@ export default function Ear({ lesson, echo: returnToEcho }: { lesson?: number; e
                     <button
                       key={o}
                       disabled={!heard}
-                      title={answered ? '试听' + o : undefined}
+                      aria-label={answered ? '试听' + o + (i === q.answer ? '，正确答案' : i === picked ? '，你的选择' : '') : undefined}
                       className={answered ? (i === q.answer ? 'yes' : i === picked ? 'no' : '') : ''}
                       data-active={answered && t.playing && option === i}
                       onClick={() => (answered ? listen(i) : respond(i))}
                     >
-                      {answered &&
-                        (i === q.answer ? (
-                          <Check size={17} />
-                        ) : i === picked ? (
-                          <X size={17} />
-                        ) : (
-                          <Volume2 size={16} />
-                        ))}
+                      {answered && <Volume2 size={16} />}
                       {o}
+                      {answered && (i === q.answer ? <Check size={17} /> : i === picked && <X size={17} />)}
                     </button>
                   ))}
                 </div>

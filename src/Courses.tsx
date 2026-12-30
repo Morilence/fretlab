@@ -55,7 +55,7 @@ export default function Courses({ completed, last }: { completed: number[]; last
       <div className="page-heading">
         <div className="row course-summary">
           <h1>学习路线</h1>
-          <span>已理解 {completed.length} / {lessons.length}</span>
+          <span>小测通过 {completed.length} / {lessons.length}</span>
           <span>已练习 {practiced.filter(Boolean).length} / {lessons.length}</span>
         </div>
         <a className="primary" href={'#/courses/' + current}>
@@ -88,12 +88,7 @@ export default function Courses({ completed, last }: { completed: number[]; last
         ))}
       </div>
       <section className="unit" key={selected} aria-label={chapter.title}>
-        <div className="row spaced unit-intro">
-          <p>{chapter.intro}</p>
-          <small className="row">
-            <Headphones size={15} /> 点音轨试听
-          </small>
-        </div>
+        <p className="unit-intro">{chapter.intro}</p>
         {chapter.lessons.map((l, k) => {
           const id = selected * 4 + k
           const playing = t.playing && preview === id
@@ -108,7 +103,7 @@ export default function Courses({ completed, last }: { completed: number[]; last
                   <p>{l.intro}</p>
                 </div>
                 <span className="track-status">
-                  {passed && <span><BadgeCheck size={15} /> 已理解</span>}
+                  {passed && <span><BadgeCheck size={15} /> 小测通过</span>}
                   {practiced[id] && <span><Check size={15} /> 已练习</span>}
                 </span>
                 <small>{l.minutes} 分钟</small>
@@ -148,7 +143,7 @@ export default function Courses({ completed, last }: { completed: number[]; last
 }
 
 // Indices refer to the existing TAB, so the listening prompts use the same
-// fingerings and cursor as the full lesson. Keep rests in rhythmic examples.
+// fingerings and cursor as the full lesson. An empty list uses the full demo.
 const contrasts: [number[], string][] = [
   [[0, 5], '两条 E 弦，同名却相隔两个八度。'],
   [[0, 1, 0, 2], '从 E 出发，先走一品，再走两品。'],
@@ -165,8 +160,8 @@ const contrasts: [number[], string][] = [
   [[2, 3, 6, 7], 'E 到 F，B 到 C，各走一品。'],
   [[0, 1, 4, 5], '先听 E 到 C，再听 B 到 G，都是 3 到 1。'],
   [[0, 1, 2, 0], '只用 A、C、D 三个音，最后回到 A。'],
-  [[0, 1, 2, 3, 4, 5, 6, 7], '同样的 G、E、D，先停在 C，再停在 A。'],
-  [[0, 1, 2, 3, 4, 5, 6, 7], '先用手拍出四拍，只在拨弦时开口数。'],
+  [[], '前面三个音相同，听听两句分别落在哪里。'],
+  [[], '先用手拍出四拍，只在拨弦时开口数。'],
   [[1, 2, 3, 4], 'D 重复一次，跳到 F，再往回走一品。'],
   [[0, 3, 4, 7], '先听最低音 A 和 D 各自怎么带出和弦。'],
   [[0, 4, 0, 4], '在每小节开头，同时听低音和上方旋律。'],
@@ -217,10 +212,10 @@ function Demo({ index }: { index: number }) {
           <Headphones size={20} color="var(--lime)" />
           跟着弹
         </h2>
-        {!blind && (
+        {sequence.length > 0 && (
           <button
             className="text-link lesson-listen"
-            title={cue}
+            title={blind ? undefined : cue}
             onClick={() => {
               if (t.playing && excerpt) return t.stop()
               setPressed(undefined)
@@ -233,18 +228,12 @@ function Demo({ index }: { index: number }) {
             {t.playing && excerpt ? '停止' : '听重点'}
           </button>
         )}
-        <button
-          className="text-link"
-          onClick={() => {
-            if (t.playing && excerpt) t.stop()
-            setBlind(!blind)
-          }}
-        >
+        <button className="text-link" onClick={() => setBlind(!blind)}>
           {blind ? <Eye size={16} /> : <EyeOff size={16} />}
           {blind ? '显示谱面' : '隐藏谱面'}
         </button>
       </div>
-      <p>{!blind && excerpt && t.playing ? cue : caption}</p>
+      <p>{t.playing && (!sequence.length || (excerpt && !blind)) ? cue : caption}</p>
       <div className="lesson-demo">
         {blind ? (
           <div className="blind">
@@ -369,10 +358,12 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
           <div className="lesson-steps">
             <button aria-pressed={step === 0} onClick={() => setStep(0)}>讲解</button>
             <button aria-pressed={step === 1} onClick={() => setStep(1)}>
-              {practiced ? <><Check size={15} />已练习</> : <>上手练 <small>{checks.length}/{l.practice.length}</small></>}
+              练习
+              {practiced ? <Check size={15} /> : <small>{checks.length}/{l.practice.length}</small>}
             </button>
             <button aria-pressed={step === 2} onClick={() => setStep(2)}>
-              {done ? <><BadgeCheck size={15} />已理解</> : '课后小测'}
+              小测
+              {done && <Check size={15} />}
             </button>
           </div>
           {step === 0 && (
@@ -390,7 +381,12 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
           )}
           {step === 1 && (
             <div className="checklist">
-              <p>{practiced ? '已练完这组动作，再试试课后小测。' : '每做到一项，点一下给自己打勾。'}</p>
+              <div className="row spaced">
+                <p>{practiced ? '本组练习已完成' : '练完一项，点选打勾'}</p>
+                <a className="text-link lesson-practice" href={'#/' + route + '?lesson=' + index}>
+                  打开{label} <ArrowRight size={15} />
+                </a>
+              </div>
               {l.practice.map((p, i) => (
                 <button
                   key={i}
@@ -435,26 +431,16 @@ export function Lesson({ index, done, complete }: { index: number; done: boolean
               </a>
             )}
             <a
-              className={step === 2 && done && practiced ? 'primary' : 'text-link'}
+              className={step === 2 && done ? 'primary' : 'text-link'}
               href={index === lessons.length - 1 ? '#/courses' : '#/courses/' + (index + 1)}
             >
               {index === lessons.length - 1 ? '回到学习路线' : '下一课'}
               <ArrowRight size={15} />
             </a>
-            {(step !== 2 || (done && !practiced)) && (
-              <button className="secondary" onClick={() => setStep(step === 1 ? 2 : 1)}>
-                {step === 1 ? '课后小测' : step === 2 ? '补练这组动作' : '动手试试'}
-                <ArrowRight size={15} />
-              </button>
-            )}
           </div>
         </article>
         <aside className="panel">
           <Demo index={index} />
-          <a className="row spaced lesson-practice" href={'#/' + route + '?lesson=' + index}>
-            <span>带着这课去练</span>
-            <strong className="row">{label} <ArrowRight size={16} /></strong>
-          </a>
         </aside>
       </div>
     </div>

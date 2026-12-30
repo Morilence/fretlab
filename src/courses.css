@@ -2,7 +2,6 @@
   gap: var(--space-4);
 }
 .course-summary span,
-.unit-intro small,
 .lesson-link small {
   color: var(--muted);
   font-size: var(--text-sm);
@@ -373,17 +372,8 @@
   box-shadow: 0 0 20px #bffb6299;
 }
 .lesson-practice {
-  border-top: 1px solid var(--line);
-  padding: var(--space-4) var(--panel-pad);
-  color: var(--muted);
-  font-size: var(--text-sm);
-  border-radius: 0 0 var(--radius-panel) var(--radius-panel);
-}
-.lesson-practice strong {
   color: var(--purple);
-}
-.lesson-practice:hover {
-  background: #c4a4ff10;
+  min-height: var(--control-sm);
 }
 .checklist,
 .quiz {
@@ -483,8 +473,7 @@
   .lesson-body {
     gap: var(--space-6);
   }
-  .demo,
-  .lesson-practice {
+  .demo {
     padding-inline: var(--space-4);
   }
   .demo-actions .seg button {
@@ -506,9 +495,6 @@
   .demo-info {
     margin-top: var(--space-1);
   }
-  .lesson-practice {
-    padding-block: var(--space-3);
-  }
 }
 @media (max-height: 760px) {
   .crumb {
@@ -519,9 +505,6 @@
   }
   .demo .demo-info {
     min-height: var(--space-5);
-  }
-  .lesson-practice {
-    padding-block: var(--space-2);
   }
 }
 @media (max-width: 860px) {
@@ -537,8 +520,7 @@
   .track-listen {
     padding: 0;
   }
-  .track-listen > svg,
-  .unit-intro small {
+  .track-listen > svg {
     display: none;
   }
 }

@@ -430,7 +430,7 @@ function App() {
         )}
         {lesson !== undefined && page !== 'courses' && (
           <div className="lesson-return">
-            <a href={'#/courses/' + lesson}>
+            <a href={'#/courses/' + lesson + '?practice=1'}>
               <ArrowLeft size={16} />
               返回第 {lesson + 1} 课
             </a>
@@ -455,7 +455,7 @@ function App() {
         {page === 'ear' && <Ear lesson={lesson} echo={params.get('mode') === 'echo'} />}
         {page === 'tab' && (
           <Suspense fallback={<p className="muted">正在加载扒谱台…</p>}>
-            <Transcribe lesson={lesson} echo={params.get('echo')} />
+            <Transcribe lesson={lesson} echo={params.get('echo')} importing={params.get('import') === '1'} />
           </Suspense>
         )}
         {page === 'jam' && <Jam lesson={lesson} />}
@@ -468,14 +468,16 @@ function App() {
           />
         )}
       </main>
-      <footer className="wrap row spaced">
-        <span>
-          FretLab <i>/</i> 吉他练习室
-        </span>
-        <button onClick={profile}>
-          练习记录 <ArrowRight size={14} />
-        </button>
-      </footer>
+      {(page !== 'home' || lesson !== undefined) && (
+        <footer className="wrap row spaced">
+          <span>
+            FretLab <i>/</i> 吉他练习室
+          </span>
+          <button onClick={profile}>
+            练习记录 <ArrowRight size={14} />
+          </button>
+        </footer>
+      )}
       {profileOpen && (
         <Modal title="本机练习记录" close={() => showProfile(false)}>
           <div className="stats">

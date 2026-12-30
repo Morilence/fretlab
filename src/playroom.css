@@ -246,7 +246,8 @@ main.wrap:has(.rooms) {
 }
 .stage-hint > * {gap: var(--space-2)}
 .stage-hint span {pointer-events: none}
-.note-result em, .sound-stage:has([data-macro]) .stage-hint {display: none}
+.note-result em, .sound-stage:has([data-macro], .instrument-loading) .stage-hint {display: none}
+.note-result small {font-size: var(--text-sm); color: var(--muted)}
 .sound-stage:has([data-macro]) .note-result {
   bottom: 9%;
   left: 44%;
@@ -369,7 +370,7 @@ main.wrap:has(.rooms) {
 .rack-shuffle:hover {color: var(--lime)}
 .play-foot {
   margin: var(--space-5) var(--space-2);
-  justify-content: space-between;
+  justify-content: center;
 }
 .play-foot a {gap: var(--space-2)}
 .playroom[data-near] .sound-light {opacity: .45}
@@ -396,6 +397,11 @@ main.wrap:has(.rooms) {
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
+}
+.instrument-area:has(> .board-scroll) {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
 }
 .playroom[data-near] .instrument-area {
   top: 84px;

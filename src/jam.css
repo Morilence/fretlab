@@ -212,24 +212,12 @@
 .jam [aria-expanded='true'] svg:last-child {
   rotate: 180deg;
 }
-.jam .jam-prepare,
 .jam-detail {
+  margin-top: var(--space-3);
   padding: var(--space-4);
   border-radius: var(--radius-lg);
   background: #121315;
   color: #c5c6cc;
-}
-.jam-prepare,
-.jam-timeline {
-  margin-top: var(--space-3);
-}
-.jam-prepare > span {
-  flex: 1;
-}
-.jam .jam-prepare .jam-record {
-  color: #ffb5a6;
-  border-color: #795148;
-  background: #332422;
 }
 .jam .jam-theory-toggle {
   gap: var(--space-2);
@@ -238,9 +226,6 @@
 .jam .jam-theory-toggle:hover,
 .jam .jam-theory-toggle[aria-expanded='true'] {
   color: var(--purple);
-}
-.jam-detail {
-  margin-top: var(--space-3);
 }
 .jam-detail > .row {
   flex-wrap: wrap;
@@ -278,9 +263,23 @@
   min-height: var(--control);
   font-size: var(--text-sm);
 }
+.jam-capture {
+  display: inline-flex;
+}
+.jam-capture .select {
+  border-radius: var(--radius-md) 0 0 var(--radius-md);
+  border-right: 0;
+  gap: var(--space-1);
+}
 .jam .recorder .jam-record {
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  color: #ffb5a6;
   border-color: #795148;
   background: #332422;
+}
+.jam .recorder .jam-record:hover {
+  background: #462f2c;
+  border-color: #b36a5a;
 }
 .jam .jam-replay,
 .jam .jam-actions button:first-child:not(:last-child) {
@@ -305,6 +304,7 @@
 
 .jam-timeline {
   --pulse: var(--lime);
+  margin-top: var(--space-3);
   padding: var(--space-2) var(--space-4);
   display: grid;
   grid-template-columns: 164px 1fr;

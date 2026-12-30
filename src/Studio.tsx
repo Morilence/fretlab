@@ -417,7 +417,6 @@ export default function Studio() {
                     <i key={i} className={t.playing && Math.floor(at / 2) % 4 === i ? 'now' : ''} />
                   ))}
                 </span>
-                <span>{clickTrack ? '开' : '关'}</span>
               </button>
               <button
                 className="tempo-button"

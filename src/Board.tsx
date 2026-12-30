@@ -523,7 +523,6 @@ function Explore({ lesson, zoom }: { lesson?: number; zoom: React.ReactNode }) {
         </div>
         {done && !t.playing ? (
           <>
-            <a className="text-link" href={'#/courses/' + lesson + '?practice=1'}>练习清单</a>
             <a className="primary" href={'#/courses/' + lesson + '?quiz=1'}>课后小测 <ArrowRight size={15} /></a>
           </>
         ) : (
