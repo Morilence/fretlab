@@ -2,11 +2,10 @@
 import gzip
 import json
 import sys
+from base64 import b64encode
 from hashlib import sha256
 from pathlib import Path
 from subprocess import run
-
-import onnx
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "htdemucs-6s-v1.onnx"
@@ -33,8 +32,6 @@ def verified(path, expected):
 
 
 def prepare():
-    if verified(TARGET, TARGET_HASH):
-        return
     if not verified(SOURCE, SOURCE_HASH):
         SOURCE.parent.mkdir(parents=True, exist_ok=True)
         run(
@@ -43,6 +40,10 @@ def prepare():
         )
         if not verified(SOURCE, SOURCE_HASH):
             raise ValueError("Downloaded HTDemucs model failed SHA-256 verification")
+    if verified(TARGET, TARGET_HASH):
+        return
+
+    import onnx
 
     model = onnx.load(str(SOURCE))
     graph = model.graph
@@ -78,22 +79,35 @@ def prepare():
         raise ValueError("Unexpected browser graph. Check the pinned ONNX version and outputs.")
 
 
-def pack(path):
-    # Small, immutable files let the browser reuse completed downloads after a retry.
-    data = gzip.compress(path.read_bytes(), compresslevel=5, mtime=0)
-    names = []
-    for i in range(0, len(data), 1024 * 1024):
-        part = data[i:i + 1024 * 1024]
-        name = sha256(part).hexdigest()[:20] + ".bin"
-        (ASSETS / name).write_bytes(part)
-        names.append(name)
-    return {"parts": names, "size": len(data)}
+def pack(data, start=None):
+    # Pages serves gzip, upstream serves raw bytes. Both share one cache key.
+    digest = sha256(data).hexdigest()
+    (ASSETS / (digest[:20] + ".bin")).write_bytes(gzip.compress(data, compresslevel=5, mtime=0))
+    return {"hash": digest, "size": len(data), "start": start}
+
+
+def model_parts():
+    source = SOURCE.read_bytes()
+    target = TARGET.read_bytes()
+    # The pinned export and the browser graph share two contiguous weight spans.
+    # Inline only the rewritten protobuf metadata between them. Never ship a
+    # range map that hasn't been compared byte-for-byte with the browser graph.
+    cursor = 0
+    chunk = 2 * 1024 * 1024
+    for offset, start, end in [(20010, 19852, 34157663), (81355383, 34158900, 89231957)]:
+        if source[offset:offset + end - start] != target[start:end]:
+            raise ValueError("Upstream ONNX weights no longer match the browser graph")
+        yield b64encode(gzip.compress(target[cursor:start], mtime=0)).decode("ascii")
+        for i in range(start, end, chunk):
+            yield pack(target[i:min(i + chunk, end)], offset + i - start)
+        cursor = end
+    yield b64encode(gzip.compress(target[cursor:], mtime=0)).decode("ascii")
 
 
 if __name__ == "__main__":
     prepare()
     ASSETS.mkdir(parents=True, exist_ok=True)
-    manifest = {"model": pack(TARGET), "runtime": pack(WASM)}
+    manifest = {"source": URL, "model": list(model_parts()), "runtime": pack(WASM.read_bytes())}
     (ASSETS / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     if "--offline" in sys.argv:
         bundle = SOURCE.parent / "HTDemucs-6s-v1.fretmodel"

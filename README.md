@@ -71,7 +71,9 @@ npm run dev
 
 构建命令为 `npm run build`，使用 `npm run preview` 预览。通过 HTTP 服务提供整个 `dist/` 目录。GitHub Actions 在构建时下载固定版本的 [StemSplit ONNX 导出](https://huggingface.co/StemSplitio/htdemucs-6s-onnx)，校验 SHA-256 并将逆短时傅里叶变换移至 fft.js。
 
-首次分轨按需下载约 89.4 MB 的模型与引擎。工作线程并发读取 1 MiB 分片，中断后从缺失的位置重试。下载速度受 GitHub Pages 线路影响。下载较慢时，点「加载本地模型」，选择 `HTDemucs-6s-v1.fretmodel`。可用 `python scripts/prepare-demucs.py --offline` 在 `node_modules/.cache/fretlab/` 生成该包。
+首次分轨时，浏览器分别为模型和引擎选择下载源。模型可走本站、Hugging Face 或 HF-Mirror，引擎可走本站、jsDelivr 或 UNPKG。工作线程用首个缺失分片测速，优先使用最先通过校验的源。后续分片下载缓慢时会同时尝试备用源，先完成校验的一份会被保留。请求只包含公开资源的地址和所需字节范围，音频留在本机。
+
+本站提供约 89.4 MB 的压缩文件。外部模型源按范围读取原始 ONNX 中与网页版相同的两段权重，浏览器再补回构建时生成的图结构。不同线路的压缩率和重试流量不同，界面按解压后已读取的数据量和有效读取速度显示进度。也可点「加载本地模型」，选择 `HTDemucs-6s-v1.fretmodel`。运行 `python scripts/prepare-demucs.py --offline` 可在 `node_modules/.cache/fretlab/` 生成该包。
 
 无论联网下载还是手动导入，模型通过固定 SHA-256 校验后才会使用。浏览器允许存储且空间充足时，站点会暂存下载完成的分片，再用约 118 MB 的完整模型缓存替代分片。刷新后会重新校验并复用本机模型，缓存被清理后需重新下载或导入。缓存不包含歌曲或分轨结果。完成分轨后，空闲引擎会保留 45 秒，便于连续换歌。
 
